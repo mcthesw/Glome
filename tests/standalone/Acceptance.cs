@@ -214,6 +214,7 @@ public partial class Acceptance : Node
 
     private async Task CheckAuthored(S3Space3D space)
     {
+        CheckAnchorSerialization();
         var before = Measure(space);
         CheckLightTable(space);
         var saved = new ConfigFile();
@@ -229,6 +230,28 @@ public partial class Acceptance : Node
         Check(Math.Abs(travelled - expected) < 0.002, "box contact at authored arc placement");
         await Frames(3);
         GD.Print($"Authored agreement: max delta {error:E2}, box contact {travelled:F4} m (expected {expected:F4} m).");
+    }
+
+    private static void CheckAnchorSerialization()
+    {
+        var anchor = new S3Anchor3D { ChartPlacement = S3Anchor3D.PlacementMode.ParentChart,
+            Scale = new(0.72f, 0.85f, 1.1f), Rotation = new(0, 0.6f, 0) };
+        try
+        {
+            anchor.Set(nameof(S3Anchor3D.LocalOffset), new Vector3(2, 3, 4));
+            var property = anchor.GetPropertyList().Single(p => p["name"].AsString() == nameof(S3Anchor3D.LocalOffset));
+            Check(property["usage"].AsInt64() == (long)PropertyUsageFlags.None, "ParentChart hides LocalOffset");
+            using var packed = new PackedScene();
+            Check(packed.Pack(anchor) == Error.Ok, "pack ParentChart anchor");
+            var state = packed.GetState();
+            Check(!Enumerable.Range(0, state.GetNodePropertyCount(0))
+                .Any(i => state.GetNodePropertyName(0, i) == nameof(S3Anchor3D.LocalOffset)),
+                "ParentChart omits LocalOffset from PackedScene");
+            var copy = packed.Instantiate<S3Anchor3D>();
+            try { Check(copy.ChartPose(14) == anchor.ChartPose(14), "ParentChart transform round trip"); }
+            finally { copy.Free(); }
+        }
+        finally { anchor.Free(); }
     }
 
     private static void CheckLightTable(S3Space3D space)

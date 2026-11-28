@@ -42,7 +42,7 @@ Common authoring modes for `S3Anchor3D.ChartPlacement` (on the equatorial ground
 
 The remaining eight preset modes (`Origin`, `Antipode`, and the six cardinal poles `PositiveX/Y/Z`, `NegativeX/Y/Z`) are listed in [PlacementMode reference](/reference/nodes/#placementmode).
 
-- **`LocalOffset`**: tangent translation in metres (paired with the anchor's `Basis` in absolute modes; mirrors `Position` in `ParentChart`).
+- **`LocalOffset`**: tangent translation in metres paired with the anchor's `Basis` in absolute modes (hidden and not serialized in `ParentChart`, where `Node3D.Position` is authoritative).
 - **`RelativeSpin`**: $SO(4)$ displacement authored by the **S³** viewport gizmo, serialized as two unit quaternions (8 doubles: left XYZW, right XYZW).
 - **`EditorChartRadius`**: blend radius (m) used by the editor's **From 3D** camera action; does not alter baked geometry.
 

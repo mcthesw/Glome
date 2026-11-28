@@ -41,7 +41,7 @@ Establishes a local tangent chart frame and `Transform3D` inside that chart.
 | `PolarDegrees` | `double` | `0` | Equatorial polar angle (`0°`–`180°`) for `SphericalAngles`. |
 | `ElevationDegrees` | `double` | `0` | Vertical angle (`−90°`–`90°`) after equatorial travel. |
 | `ArcMetres` | `double` | `0` | Equatorial distance (m) for `ArcMetres`. |
-| `LocalOffset` | `Vector3` | `Vector3.Zero` | Tangent translation (m). Mirrors `Position` in `ParentChart`; paired with `Basis` in absolute modes. |
+| `LocalOffset` | `Vector3` | `Vector3.Zero` | Tangent translation (m) paired with `Basis` in absolute modes. Hidden and omitted from scene storage in `ParentChart`, where `Position` is authoritative (still mirrors `Position` in code). |
 | `EditorChartRadius` | `float` | `0` | Blend radius (m) for the editor's **From 3D** camera transition. |
 
 ### PlacementMode

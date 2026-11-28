@@ -41,7 +41,7 @@ description: "S3Space3D、S3Anchor3D、S3Camera3D、S3CharacterController、Walk
 | `PolarDegrees` | `double` | `0` | `SphericalAngles` 模式的赤道极角（`0°`–`180°`）。 |
 | `ElevationDegrees` | `double` | `0` | 赤道行进后的仰角（`−90°`–`90°`）。 |
 | `ArcMetres` | `double` | `0` | `ArcMetres` 模式的赤道弧长（m）。 |
-| `LocalOffset` | `Vector3` | `Vector3.Zero` | 切向平移（m）；`ParentChart` 下等同 `Position`，绝对模式下配合 `Basis` 生效。 |
+| `LocalOffset` | `Vector3` | `Vector3.Zero` | 绝对模式下配合 `Basis` 生效的切向平移（m）；`ParentChart` 下隐藏且不写入场景序列化，由 `Position` 唯一负责（代码中仍镜像 `Position`）。 |
 | `EditorChartRadius` | `float` | `0` | 编辑器 **From 3D** 相机平滑过渡半径（m）。 |
 
 ### PlacementMode

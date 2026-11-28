@@ -10,6 +10,7 @@ public partial class S3Anchor3D : Node3D
 {
     public enum PlacementMode { Origin, Antipode, PositiveX, NegativeX, PositiveZ, NegativeZ, SphericalAngles, ArcMetres, PositiveY, NegativeY, ParentChart }
 
+    private PlacementMode _placement = PlacementMode.ParentChart;
     private Vector3 _offset;
     private double[] _relativeSpin = [];
     [Export] public double[] RelativeSpin
@@ -22,7 +23,16 @@ public partial class S3Anchor3D : Node3D
             : [];
     }
 
-    [Export] public PlacementMode ChartPlacement { get; set; } = PlacementMode.ParentChart;
+    [Export] public PlacementMode ChartPlacement
+    {
+        get => _placement;
+        set
+        {
+            if (_placement == value) return;
+            _placement = value;
+            NotifyPropertyListChanged();
+        }
+    }
     [Export(PropertyHint.Range, "-180,180,degrees")]
     public double BearingDegrees { get; set; }
     [Export(PropertyHint.Range, "0,180,degrees")]
@@ -41,6 +51,21 @@ public partial class S3Anchor3D : Node3D
             _offset = value;
             if (ChartPlacement == PlacementMode.ParentChart) Position = value;
         }
+    }
+
+    public override void _ValidateProperty(Godot.Collections.Dictionary property)
+    {
+        // ParentChart inherits Node3D.Transform directly; LocalOffset only applies to absolute modes.
+        if (ChartPlacement != PlacementMode.ParentChart) return;
+        using Variant nameKey = "name";
+        if (!property.TryGetValue(nameKey, out Variant name)) return;
+        using (name)
+        {
+            if (name.AsString() != nameof(LocalOffset)) return;
+        }
+        using Variant usageKey = "usage";
+        using Variant none = (long)PropertyUsageFlags.None;
+        property[usageKey] = none;
     }
 
     /// <summary>Extent of a rigid compound in the unfolded 3D view, used when following its camera.</summary>

@@ -42,7 +42,7 @@ Godot 中的网格都是在平直欧氏坐标里建好的。为了让它落到�
 
 其余八种预设极点模式（`Origin`、`Antipode` 及六个坐标轴方向）见 [PlacementMode 参考](/zh-cn/reference/nodes/#placementmode)。
 
-- **`LocalOffset`**：以米计的切向平移（绝对模式下与节点 `Basis` 配合生效；`ParentChart` 模式下等价于读写 `Position`）。
+- **`LocalOffset`**：以米计的切向平移，仅在绝对模式下与节点 `Basis` 配合生效（`ParentChart` 下隐藏且不序列化，由 `Node3D.Position` 唯一负责）。
 - **`RelativeSpin`**：由 **S³** 视口操纵器写入的 $SO(4)$ 相对位移，序列化为左右两个单位四元数（共 8 个 double）。
 - **`EditorChartRadius`**：编辑器 **From 3D** 相机过渡的混合半径（m），不改变烘焙投影。
 
