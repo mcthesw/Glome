@@ -18,6 +18,8 @@ public partial class S3GeodesicSpan3D : S3Anchor3D
     [Export] public Vector3 MidOffset { get; set; }
     /// <summary>Rigid bay authored along +X, with its start at x = 0.</summary>
     [Export] public PackedScene? SegmentScene { get; set; }
+    /// <summary>Place a rigid bay with sockets at +/- half its authored length around each midpoint.</summary>
+    [Export] public bool CenteredSegment { get; set; }
     [Export] public PackedScene? EndCapScene { get; set; }
     /// <summary>Optional continuous fill, authored from 0 to SegmentLength on X. Only TrimFill uses it.</summary>
     [Export] public PackedScene? FillScene { get; set; }
@@ -38,7 +40,7 @@ public partial class S3GeodesicSpan3D : S3Anchor3D
     }
 
     internal GeodesicSpanLayout Layout(S3Frame start, double radius, Vector3 end, Vector3 mid) =>
-        new(start, radius, end, mid, SegmentLength, FitMode);
+        new(start, radius, end, mid, SegmentLength, FitMode, CenteredSegment);
 
     internal PackedScene? Asset(SpanPiece piece) => piece switch
     {

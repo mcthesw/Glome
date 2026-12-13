@@ -29,16 +29,32 @@ public sealed record GlomeBakeOptions(
     Predicate<D4>? GroundMask = null,
     bool CaptureAuthoringSources = false)
 {
+    // Optional application label carried with a mesh through BVH sorting and rigid refits.
+    internal Func<Node3D, int>? MeshLabel { get; init; }
+    internal MovableMeshes? Movable { get; init; }
+    internal StaticMeshBake? StaticMesh { get; init; }
+    internal GeneratedMeshSurfaces? GeneratedSurfaces { get; init; }
+    internal Func<CollisionProxy[], bool, CapsuleWorld>? PrepareContacts { get; init; }
     public GlomeBakeTimings? Timings { get; init; }
 }
 
 public static partial class GlomeBaker
 {
+    public const string NonSolidGroup = "glome_non_solid";
+
+    private static readonly StringName NonSolidGroupName = NonSolidGroup;
+
     private sealed record BakeInputs(double Radius, MeshSurface[] Surfaces, CollisionShapeAdapter.Input[] Proxies,
         SurfaceTag Ground, EnvironmentBlock Environment, GlomeMaterials? Materials, GlomeLight[] Lights, bool TrackOwners);
 
-    private sealed record MeshSurface(Vector3[] Vertices, Vector3[] Normals, Vector2[] Uvs, int[] Indices,
-        S3Frame Frame, Transform3D Pose, Vector3 UvScale, Vector3 UvOffset, SurfaceTag Tag, bool Strip, int OwnerIndex);
+    internal sealed record MeshSurface(Vector3[] Vertices, Vector3[] Normals, Vector2[] Uvs, int[] Indices,
+        S3Frame Frame, Transform3D Pose, Vector3 UvScale, Vector3 UvOffset, SurfaceTag Tag, bool Strip, int OwnerIndex, int SurfaceIndex)
+    {
+        internal SpanUsage? Span { get; init; }
+        internal int Label { get; init; }
+        internal int FaceCount => Strip ? Math.Max(0, ElementCount - 2) : ElementCount / 3;
+        private int ElementCount => Indices.Length == 0 ? Vertices.Length : Indices.Length;
+    }
 
     private sealed record BakeResult(BakedGeometry Geometry, CapsuleWorld Collision, int[]? OwnerIndices);
 
@@ -71,7 +87,7 @@ public static partial class GlomeBaker
         options ??= new();
         space.BeginBake();
         var (inputs, owners) = ExtractInputs(space, options, null).GetAwaiter().GetResult();
-        return Publish(space, inputs, BakeCore(inputs, options.GroundMask, options.Timings), owners);
+        return Publish(space, inputs, BakeCore(inputs, options.GroundMask, options.Timings, options.Movable, options.StaticMesh, contacts: options.PrepareContacts), owners);
     }
 
     /// <summary>Call on the Godot main thread. Only captured values are processed on the worker.</summary>
@@ -80,7 +96,7 @@ public static partial class GlomeBaker
 
     // Only a private preparation scene may yield during extraction. Public bakes snapshot in one traversal.
     internal static async Task<S3BakeSnapshot> BakeAsync(S3Space3D space, GlomeBakeOptions? options,
-        CancellationToken cancellationToken, Func<ValueTask>? yieldIfNeeded)
+        CancellationToken cancellationToken, Func<ValueTask>? yieldIfNeeded, bool foreground = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         options ??= new();
@@ -88,7 +104,14 @@ public static partial class GlomeBaker
         var (inputs, owners) = await ExtractInputs(space, options, yieldIfNeeded);
         var mask = options.GroundMask;
         var timings = options.Timings;
-        var result = await Task.Run(() => BakeCore(inputs, mask, timings, cancellationToken), cancellationToken)
+        // A background bake shares the process with the display and audio threads.
+        // Bound the burst of live triangle allocations during parallel projection,
+        // and allow more workers while a covered transition owns the display.
+        int maxWorkers = foreground
+            ? Math.Clamp(System.Environment.ProcessorCount - 2, 2, 8)
+            : Math.Clamp(System.Environment.ProcessorCount / 2, 1, 4);
+        var workers = new ParallelOptions { CancellationToken = cancellationToken, MaxDegreeOfParallelism = maxWorkers };
+        var result = await Task.Run(() => BakeCore(inputs, mask, timings, options.Movable, options.StaticMesh, workers, options.PrepareContacts), cancellationToken)
             .WaitAsync(cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         if (!GodotObject.IsInstanceValid(space) || space.BakeGeneration != generation)
@@ -111,9 +134,8 @@ public static partial class GlomeBaker
 
         var native = options.ResolveMaterial == null ? new NativeMaterialTable() : null;
         var resolve = options.ResolveMaterial ?? native!.Resolve;
-        // Reuse only geometry within this extraction. Material overrides and owner IDs belong to instances.
-        var meshData = yieldIfNeeded == null ? new Dictionary<(Mesh, int), SurfaceData>() : null;
         Dictionary<PackedScene, SpanTemplate>? spanTemplates = null;
+        var meshData = options.GeneratedSurfaces?.Decoded ?? new Dictionary<(Mesh, int), SurfaceData>();
         await VisitChart(space, null, S3Frame.Identity, Transform3D.Identity, space.Visible);
         var env = space.Environment ?? new S3Environment();
         if (sources.Meshes != null) sources.GroundMaterialId = env.GroundMaterial?.GetInstanceId() ?? 0;
@@ -141,15 +163,16 @@ public static partial class GlomeBaker
                 options.OnAnchor?.Invoke(anchor, chart.Frame, chart.Pose);
                 if (anchor is S3GeodesicSpan3D span)
                     ExtractSpan(span, radius, inheritedVisibility || options.Visibility == BakeVisibility.SelfVisible,
-                        options.Visibility, resolve, spanTemplates ??= [], surfaces, proxies, sources);
+                        options.Visibility, resolve, spanTemplates ??= [], surfaces, proxies, sources, options.Timings);
                 await VisitChart(anchor, anchor, chart.Frame, chart.Pose, inheritedVisibility);
             }
 
             async ValueTask Walk(Node parent, Transform3D parentPose, bool parentVisible)
             {
-                // GetChildren excludes internal editor guides and includes generated nodes with no Owner.
-                foreach (var child in parent.GetChildren())
+                // Indexed traversal excludes internal editor guides and avoids a native array for each node.
+                for (int i = 0, count = parent.GetChildCount(); i < count; i++)
                 {
+                    var child = parent.GetChild(i);
                     if (yieldIfNeeded != null) await yieldIfNeeded();
                     if (child is S3Space3D or Viewport) continue;
                     bool childVisible = parentVisible && (child is not Node3D spatial || spatial.Visible);
@@ -161,9 +184,12 @@ public static partial class GlomeBaker
 
                     var pose = child is Node3D node ? parentPose * node.Transform : parentPose;
                     bool render = child is Node3D { Visible: true } && (childVisible || options.Visibility == BakeVisibility.SelfVisible);
-                    if ((render || child is CsgShape3D { UseCollision: true }) && GlomeMeshSource.Read(child) is { } source)
+                    // A hidden rigid fixture still needs a restorable partition on rebake.
+                    bool hiddenFixture = !render && options.Visibility == BakeVisibility.SelfVisible &&
+                        child is MeshInstance3D hidden && options.Movable?.Includes(hidden) == true;
+                    if ((render || hiddenFixture || child is CsgShape3D { UseCollision: true }) && GlomeMeshSource.Read(child) is { } source)
                     {
-                        if (render)
+                        if (render || hiddenFixture)
                         {
                             int index;
                             if (source.Node is MeshInstance3D mesh)
@@ -173,7 +199,15 @@ public static partial class GlomeBaker
                                 sources.Meshes?.Add(mesh);
                             }
                             else index = sources.AddEvaluated(source.Node, frame, pose, source.Mesh.GetAabb());
-                            ExtractSurfaces(source, pose, frame, resolve, surfaces, index, meshData);
+                            int label = options.MeshLabel?.Invoke(source.Node) ?? 0;
+                            if (options.Movable is { } movable && source.Node is MeshInstance3D instance && movable.Includes(instance))
+                            {
+                                var parts = new List<MeshSurface>();
+                                ExtractSurfaces(source, pose, frame, resolve, parts, index, label, meshData);
+                                movable.Add(space.GetPathTo(instance), parts.ToArray(), render);
+                            }
+                            else ExtractSurfaces(source, pose, frame, resolve, surfaces, index, label, meshData,
+                                materialsOnly: options.StaticMesh != null);
                         }
                         if (source.CsgProxy(frame, pose) is { } solid)
                         {
@@ -201,11 +235,10 @@ public static partial class GlomeBaker
         }
     }
 
-    private sealed record SurfaceData(Vector3[] Vertices, Vector3[] Normals, Vector2[] Uvs, int[] Indices, bool Skinned);
+    internal sealed record SurfaceData(Vector3[] Vertices, Vector3[] Normals, Vector2[] Uvs, int[] Indices, bool Skinned);
 
     private static void ExtractSurfaces(GlomeMeshSource source, Transform3D pose, S3Frame frame,
-        Func<Material?, SurfaceTag> resolveMaterial, List<MeshSurface> surfaces, int ownerIndex,
-        Dictionary<(Mesh, int), SurfaceData>? cache = null)
+        Func<Material?, SurfaceTag> resolveMaterial, List<MeshSurface> surfaces, int ownerIndex, int label = 0, Dictionary<(Mesh, int), SurfaceData>? cache = null, bool materialsOnly = false)
     {
         float determinant = pose.Basis.Determinant();
         if (determinant == 0) return;
@@ -214,6 +247,12 @@ public static partial class GlomeBaker
         {
             var topology = Topology(mesh, surface);
             if (topology is not (Mesh.PrimitiveType.Triangles or Mesh.PrimitiveType.TriangleStrip)) continue;
+            if (materialsOnly)
+            {
+                // Preserve material indices and per-instance overrides in traversal order.
+                resolveMaterial(source.MaterialAt(surface));
+                continue;
+            }
             bool strip = topology == Mesh.PrimitiveType.TriangleStrip;
             if (cache == null || !cache.TryGetValue((mesh, surface), out var data))
             {
@@ -231,14 +270,41 @@ public static partial class GlomeBaker
                 NativeMaterialTable.Warn(mesh, "skinning");
             var material = source.MaterialAt(surface);
             var tag = resolveMaterial(material);
+            if (source.Node.IsInGroup(NonSolidGroupName)) tag = tag with { Traversal = tag.Traversal | TraversalFlags.NonSolid };
             var standard = material as BaseMaterial3D;
             Vector3 uvScale = standard?.Uv1Scale ?? Vector3.One, uvOffset = standard?.Uv1Offset ?? Vector3.Zero;
-            surfaces.Add(new(data.Vertices, data.Normals, data.Uvs, data.Indices, frame, pose, uvScale, uvOffset, tag, strip, ownerIndex));
+            surfaces.Add(new(data.Vertices, data.Normals, data.Uvs, data.Indices, frame, pose, uvScale, uvOffset, tag, strip, ownerIndex, surface) { Label = label });
         }
     }
 
-    private static BakeResult BakeCore(BakeInputs inputs, Predicate<D4>? groundMask, GlomeBakeTimings? timing, CancellationToken cancellation = default)
+    private static BakeResult BakeCore(BakeInputs inputs, Predicate<D4>? groundMask, GlomeBakeTimings? timing, MovableMeshes? movable, StaticMeshBake? cached, ParallelOptions? workers = null, Func<CollisionProxy[], bool, CapsuleWorld>? contacts = null)
     {
+        workers ??= new();
+        bool floor = inputs.Environment.ModeGroundMaterial.Y >= 0;
+        var proxies = Array.ConvertAll(inputs.Proxies, proxy => proxy.Bake(inputs.Radius));
+        CapsuleWorld? collision = null;
+        (GeodesicTriangle[] Faces, CapNode[] Nodes, int[]? Indices) projected = ([], [], null);
+        void Project() => projected = cached == null ? ProjectStatic(inputs, timing, workers) : (cached.Faces, cached.Nodes, null);
+        // Both jobs consume immutable snapshots. Keep ordered mesh and contact
+        // partitions independent and wait for both before publishing the bake.
+        if (contacts != null) Parallel.Invoke(workers, Project, () => collision = contacts(proxies, floor));
+        else Project();
+        var (faces, nodes, indices) = projected;
+        long start = Stopwatch.GetTimestamp();
+        movable?.Append(inputs.Radius, ref faces, ref nodes);
+        if (timing != null) timing.Bvh += GlomeBakeTimings.Since(start);
+        timing?.ReportSpans();
+        var uv = inputs.Environment.GroundUvTransform;
+        var ground = inputs.Ground;
+        var materials = inputs.Materials;
+        var geometry = new BakedGeometry(inputs.Radius, faces, nodes, floor, materials == null ? null : materials.Covers,
+            new(uv.X, uv.Y), new(uv.Z, uv.W), (ground.Traversal & TraversalFlags.Cutout) != 0 ? ground.Material : -1, groundMask);
+        return new(geometry, collision ?? new(inputs.Radius, proxies, floor, coversGround: groundMask), indices);
+    }
+
+    private static (GeodesicTriangle[], CapNode[], int[]?) ProjectStatic(BakeInputs inputs, GlomeBakeTimings? timing, ParallelOptions workers)
+    {
+        var cancellation = workers.CancellationToken;
         // Partition by triangle count as well as by surface: a single authored mesh
         // can otherwise leave only one worker busy at the end of a large bake.
         long start = Stopwatch.GetTimestamp();
@@ -247,15 +313,14 @@ public static partial class GlomeBaker
         int capacity = 0;
         foreach (var surface in inputs.Surfaces)
         {
-            int vertices = surface.Indices.Length == 0 ? surface.Vertices.Length : surface.Indices.Length;
-            int count = surface.Strip ? Math.Max(0, vertices - 2) : vertices / 3;
+            int count = surface.FaceCount;
             for (int first = 0; first < count; first += batchSize)
                 batches.Add((surface, first, Math.Min(batchSize, count - first), checked(capacity + first)));
             capacity = checked(capacity + count);
         }
         var faces = new GeodesicTriangle[capacity];
         var written = new int[batches.Count];
-        Parallel.For(0, batches.Count, new ParallelOptions { CancellationToken = cancellation }, i =>
+        Parallel.For(0, batches.Count, workers, i =>
         {
             var batch = batches[i];
             written[i] = Project(batch.Surface, inputs.Radius, batch.First, batch.Count, faces, batch.Destination);
@@ -268,6 +333,7 @@ public static partial class GlomeBaker
             var batch = batches[i];
             if (total != batch.Destination) Array.Copy(faces, batch.Destination, faces, total, written[i]);
             if (indices != null) Array.Fill(indices, batch.Surface.OwnerIndex, total, written[i]);
+            if (batch.Surface.Span is { } usage) usage.Triangles += written[i];
             total += written[i];
         }
         if (total != capacity)
@@ -280,14 +346,7 @@ public static partial class GlomeBaker
         start = Stopwatch.GetTimestamp();
         var nodes = indices is null ? CapBvhBuilder.Build(faces) : CapBvhBuilder.Build(faces, indices);
         if (timing != null) timing.Bvh = GlomeBakeTimings.Since(start);
-        bool floor = inputs.Environment.ModeGroundMaterial.Y >= 0;
-        var uv = inputs.Environment.GroundUvTransform;
-        var ground = inputs.Ground;
-        var materials = inputs.Materials;
-        var geometry = new BakedGeometry(inputs.Radius, faces, nodes, floor, materials == null ? null : materials.Covers,
-            new(uv.X, uv.Y), new(uv.Z, uv.W), (ground.Traversal & TraversalFlags.Cutout) != 0 ? ground.Material : -1, groundMask);
-        var proxies = Array.ConvertAll(inputs.Proxies, proxy => proxy.Bake(inputs.Radius));
-        return new(geometry, new(inputs.Radius, proxies, floor), indices);
+        return (faces, nodes, indices);
     }
 
     private static S3BakeSnapshot Publish(S3Space3D space, BakeInputs inputs, BakeResult result, Sources sources)
@@ -301,10 +360,10 @@ public static partial class GlomeBaker
             inputs.Environment, sources.LightSources.ToArray(), authoring);
     }
 
-    private static int Project(MeshSurface surface, double radius, int first, int count,
+    internal static int Project(MeshSurface surface, double radius, int first, int count,
         GeodesicTriangle[] triangles, int destination)
     {
-        var (vertices, normals, uvs, indices, frame, pose, uvScale, uvOffset, tag, strip, _) = surface;
+        var (vertices, normals, uvs, indices, frame, pose, uvScale, uvOffset, tag, strip, _, _) = surface;
         float determinant = pose.Basis.Determinant();
         Basis normalBasis = pose.Basis.Inverse().Transposed();
         bool vertexNormals = normals.Length == vertices.Length;
@@ -338,7 +397,10 @@ public static partial class GlomeBaker
             var normalC = !vertexNormals || na == normals[c] ? normalA : LiftNormal(normals[c], face);
             if (GeodesicTriangle.TryCreate(Vertex(a, normalA), Vertex(b, normalB), Vertex(c, normalC),
                     tag.Material, tag.Surface, tag.Traversal) is { } triangle)
+            {
+                triangle.Label = surface.Label;
                 triangles[written++] = triangle;
+            }
         }
         return written - destination;
     }

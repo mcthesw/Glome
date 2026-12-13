@@ -44,6 +44,23 @@ internal struct CameraPush
     public Vector4I Dims;
 }
 
+// std430 dvec4 columns. The legacy 96-byte push block stays valid for existing programs.
+[StructLayout(LayoutKind.Sequential)]
+internal readonly record struct ProjectionBlock(D4 Right, D4 Up, D4 Back, D4 Pos, D4 Map, D4 Section, D4 Lens)
+{
+    internal static ProjectionBlock From(S3ViewportCamera camera)
+    {
+        var basis = camera.RayBasis;
+        var (s, c) = Math.SinCos(camera.CutHeight / camera.Radius);
+        double half = camera.SliceHalfThickness / camera.Radius;
+        var (st, ct) = Math.SinCos(half);
+        return new(basis.Right, basis.Up, basis.Back, basis.P,
+            new(camera.Zoom, s, c, (camera.CutHeight-camera.MinAltitude)/camera.Radius),
+            new(st, ct, 2*half, camera.SectionCenterHeight/camera.Radius),
+            new(camera.TanHalfFov, camera.CutHeight/camera.Radius, camera.UnitPixels, EqualEarth.HalfHeight));
+    }
+}
+
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
 internal struct TriangleRecord
 {
@@ -68,19 +85,40 @@ public sealed record TextureBank(int Width, int Height, int MipCount, byte[][] L
 {
     // Opt in only when each pixel layer remains immutable across rebuilds.
     public bool Reusable { get; init; }
+    // Derived reuse metadata must not participate in record equality. Connected
+    // worlds use equal bank descriptors to share the original atlas slot.
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<byte[][], byte[]> BankDigests = new();
+    internal byte[]? ContentDigest => BankDigests.TryGetValue(Layers, out var digest) ? digest : null;
+    internal void PrepareDigest() => BankDigests.GetValue(Layers, DigestLayers);
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<byte[], byte[]> Digests = new();
+
+    private static byte[] DigestLayers(byte[][] layers)
+    {
+        using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
+        foreach (var layer in layers)
+            hash.AppendData(Digests.GetValue(layer, static bytes => System.Security.Cryptography.SHA256.HashData(bytes)));
+        return hash.GetHashAndReset();
+    }
+
     internal static TextureBank Empty { get; } = new(1, 1, 1, [[255, 255, 255, 255]]) { Reusable = true };
 }
+
+internal sealed record MeshBufferUpdate(uint FaceOffset, byte[] Faces, uint NodeOffset, byte[] Nodes, byte[]? Instances = null);
 
 public sealed record GlomeBuffers(byte[] Triangles, byte[] Nodes, byte[] Materials, byte[] Lights,
                                   EnvironmentBlock Environment, TextureBank[] Banks)
 {
+    private const int FaceStride = 160, NodeStride = 32;
     internal GlomeBakeTimings? Timings { get; init; }
+    // The owner promises not to mutate the packed face and node arrays after publication.
+    internal bool ImmutableGeometry { get; init; }
 
     static GlomeBuffers()
     {
+        if (Marshal.SizeOf<ProjectionBlock>() != 224) throw new InvalidOperationException("Projection buffer ABI mismatch.");
         Check<CameraPush>(96, 0,16,32,48,64,80);
-        Check<TriangleRecord>(160, 0,16,32,48,64,80,96,112,128,144);
-        Check<CapRecord>(32, 0,16);
+        Check<TriangleRecord>(FaceStride, 0,16,32,48,64,80,96,112,128,144);
+        Check<CapRecord>(NodeStride, 0,16);
         Check<ProbeRecord>(64, 0,16,32,36,40,44,48,52,56,60);
         Check<MaterialRecord>(48, 0,16,32,36,40,44);
         Check<LightRecord>(32, 0,16);
@@ -121,29 +159,59 @@ public sealed record GlomeBuffers(byte[] Triangles, byte[] Nodes, byte[] Materia
     }
 
     public static GlomeBuffers Pack(BakedGeometry geometry, MaterialRecord[] materials, byte[] lights,
-                                    EnvironmentBlock environment, TextureBank[] banks)
+                                    EnvironmentBlock environment, TextureBank[] banks) =>
+        Pack(geometry, geometry.Triangles, materials, lights, environment, banks);
+
+    internal static GlomeBuffers Pack(BakedGeometry geometry, GeodesicTriangle[] source, MaterialRecord[] materials, byte[] lights,
+                                      EnvironmentBlock environment, TextureBank[] banks, (byte[] Faces, byte[] Nodes)? prepared = null)
     {
         if (materials.Length == 0 || banks.Length > 4) throw new ArgumentException("Invalid material table or bank count.");
-        var source = geometry.Triangles;
-        var triangles = source.Length == 0 ? new byte[160] : GC.AllocateUninitializedArray<byte>(checked(source.Length * 160));
-        const int batch = 1024;
-        if (source.Length <= batch) PackFaces(source, triangles, 0, source.Length);
-        else Parallel.For(0, (source.Length + batch - 1) / batch,
-            i => PackFaces(source, triangles, i * batch, Math.Min((i + 1) * batch, source.Length)));
-        var nodes = new byte[Math.Max(1, geometry.Nodes.Length) * 32];
-        var caps = MemoryMarshal.Cast<byte, CapRecord>(nodes.AsSpan());
-        for (int i = 0; i < geometry.Nodes.Length; i++)
-        {
-            var n = geometry.Nodes[i];
-            caps[i] = new() { Center = Vec(n.Cap.Center), Bounds = new((float)n.Cap.CosAlpha, n.First, n.Count, n.Escape) };
-        }
+        var (triangles, nodes) = prepared ?? PackGeometry(geometry, source);
         return new(triangles, nodes, MemoryMarshal.AsBytes(materials.AsSpan()).ToArray(), lights, environment, banks);
     }
 
-    private static void PackFaces(GeodesicTriangle[] source, byte[] bytes, int start, int end)
+    private static (byte[] Faces, byte[] Nodes) PackGeometry(BakedGeometry geometry, GeodesicTriangle[] source)
     {
-        var faces = MemoryMarshal.Cast<byte, TriangleRecord>(bytes.AsSpan());
-        for (int i = start; i < end; i++)
+        var triangles = source.Length == 0 ? new byte[FaceStride] : GC.AllocateUninitializedArray<byte>(checked(source.Length * FaceStride));
+        const int batch = 1024;
+        if (source.Length <= batch) PackFaces(source, triangles);
+        else Parallel.For(0, (source.Length + batch - 1) / batch,
+            i => PackFaces(source.AsSpan(i * batch, Math.Min(batch, source.Length - i * batch)), triangles.AsSpan(i * batch * FaceStride)));
+        var nodes = new byte[Math.Max(1, geometry.Nodes.Length) * NodeStride];
+        PackNodes(geometry.Nodes, nodes);
+        return (triangles, nodes);
+    }
+
+    internal static MeshBufferUpdate PackFacesUpdate(int firstFace, ReadOnlySpan<GeodesicTriangle> faces)
+    {
+        var triangles = new byte[faces.Length * FaceStride];
+        PackFaces(faces, triangles);
+        return new((uint)(firstFace * FaceStride), triangles, 0, []);
+    }
+
+    internal static MeshBufferUpdate PackUpdate(int firstFace, ReadOnlySpan<GeodesicTriangle> faces, int firstNode, ReadOnlySpan<CapNode> nodes)
+    {
+        var triangles = new byte[faces.Length * FaceStride];
+        var tree = new byte[nodes.Length * NodeStride];
+        PackFaces(faces, triangles);
+        PackNodes(nodes, tree);
+        return new((uint)(firstFace * FaceStride), triangles, (uint)(firstNode * NodeStride), tree);
+    }
+
+    private static void PackNodes(ReadOnlySpan<CapNode> source, Span<byte> bytes)
+    {
+        var caps = MemoryMarshal.Cast<byte, CapRecord>(bytes);
+        for (int i = 0; i < source.Length; i++)
+        {
+            var n = source[i];
+            caps[i] = new() { Center = Vec(n.Cap.Center), Bounds = new((float)n.Cap.CosAlpha, n.First, n.Count, n.Escape) };
+        }
+    }
+
+    private static void PackFaces(ReadOnlySpan<GeodesicTriangle> source, Span<byte> bytes)
+    {
+        var faces = MemoryMarshal.Cast<byte, TriangleRecord>(bytes);
+        for (int i = 0; i < source.Length; i++)
         {
             var t = source[i];
             faces[i] = new()
@@ -151,7 +219,7 @@ public sealed record GlomeBuffers(byte[] Triangles, byte[] Nodes, byte[] Materia
                 Plane = Vec(t.Plane), Dual0 = Vec(t.Dual0), Dual1 = Vec(t.Dual1), Dual2 = Vec(t.Dual2),
                 InvKMaterial = new((float)(1/t.A.K), (float)(1/t.B.K), (float)(1/t.C.K), t.Material),
                 Uv01 = new((float)t.A.Uv.X, (float)t.A.Uv.Y, (float)t.B.Uv.X, (float)t.B.Uv.Y),
-                Uv2 = new((float)t.C.Uv.X, (float)t.C.Uv.Y, t.Surface, (int)t.Traversal),
+                Uv2 = new((float)t.C.Uv.X, (float)t.C.Uv.Y, t.Surface, (t.Label << 4) | (int)t.Traversal),
                 N0 = Vec(t.A.Normal), N1 = Vec(t.B.Normal), N2 = Vec(t.C.Normal)
             };
         }

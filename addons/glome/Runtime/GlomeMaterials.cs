@@ -9,6 +9,11 @@ namespace Glome;
 
 public sealed record GlomeMaterials(MaterialRecord[] Records, TextureBank[] Banks)
 {
+    internal const string MirrorMetadata = "glome_optical_mirror";
+    internal HashSet<int>? TaggedMirrors { get; init; }
+    internal bool IsMirror(int index) => TaggedMirrors?.Contains(index) == true ||
+        Records[index] is { Metallic: >= 0.9f, EmissionRoughness.W: <= 0.15f };
+
     // Match the base-level coverage sampler used by both primary and shadow rays.
     internal bool Covers(int material, D2 uv)
     {
@@ -95,7 +100,13 @@ internal sealed class NativeMaterialTable
     {
         var banks = _textures.Pack();
         var records = _records.ToArray();
-        foreach (var (material, index) in _indices) records[index].AlbedoRef = _textures.Reference(material.AlbedoTexture);
-        return new(records, banks);
+        HashSet<int>? mirrors = null;
+        foreach (var (material, index) in _indices)
+        {
+            records[index].AlbedoRef = _textures.Reference(material.AlbedoTexture);
+            if (material.HasMeta(GlomeMaterials.MirrorMetadata) && material.GetMeta(GlomeMaterials.MirrorMetadata).AsBool())
+                (mirrors ??= []).Add(index);
+        }
+        return new(records, banks) { TaggedMirrors = mirrors };
     }
 }

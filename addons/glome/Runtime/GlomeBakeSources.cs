@@ -43,9 +43,33 @@ public sealed record GlomeAuthoringSources(MeshInstance3D[] Meshes, int[] Triang
     internal ulong GroundMaterialId { get; init; }
 }
 
+internal sealed class SpanUsage(string chart, string scene)
+{
+    internal readonly string Chart = chart, Scene = scene;
+    internal int Placements, Triangles;
+}
+
 /// <summary>CPU wall time for a single bake. Upload measures resource submission on the render thread.</summary>
 public sealed class GlomeBakeTimings(string view)
 {
+    private readonly Dictionary<(ulong Chart, ulong Asset), SpanUsage> _spans = [];
+    internal SpanUsage PlaceSpan(S3GeodesicSpan3D span, PackedScene asset)
+    {
+        var key = (span.GetInstanceId(), asset.GetInstanceId());
+        if (!_spans.TryGetValue(key, out var usage))
+            _spans.Add(key, usage = new(span.IsInsideTree() ? span.GetPath().ToString() : span.Name.ToString(), asset.ResourcePath));
+        usage.Placements++;
+        return usage;
+    }
+
+    internal void ReportSpans()
+    {
+        foreach (var usage in _spans.Values)
+            GD.Print($"[GLOME-SPAN] {view} chart={usage.Chart} scene={usage.Scene} placements={usage.Placements} " +
+                $"triangles={usage.Triangles} triangle_buffer_bytes={(long)usage.Triangles * System.Runtime.InteropServices.Marshal.SizeOf<TriangleRecord>()}");
+        _spans.Clear();
+    }
+
     internal double Extract, Texture, Project, Bvh;
     internal double Pack { get; set; }
     internal static double Since(long start) => Stopwatch.GetElapsedTime(start).TotalMilliseconds;

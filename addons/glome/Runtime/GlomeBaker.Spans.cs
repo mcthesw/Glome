@@ -6,6 +6,13 @@ using Godot;
 
 namespace Glome;
 
+// A detached span template never receives _Ready. Allow assets to bind their
+// authored materials before the baker copies their mesh surfaces.
+public interface IGlomeSpanTemplate
+{
+    void PrepareSpanTemplate();
+}
+
 public static partial class GlomeBaker
 {
     private sealed record SpanMesh(Transform3D Pose, Aabb Bounds, MeshSurface[] Surfaces);
@@ -13,7 +20,7 @@ public static partial class GlomeBaker
 
     private static void ExtractSpan(S3GeodesicSpan3D span, double radius, bool visible, BakeVisibility visibility,
         Func<Material?, SurfaceTag> resolve, Dictionary<PackedScene, SpanTemplate> cache,
-        List<MeshSurface> surfaces, List<CollisionShapeAdapter.Input> proxies, Sources sources)
+        List<MeshSurface> surfaces, List<CollisionShapeAdapter.Input> proxies, Sources sources, GlomeBakeTimings? timings)
     {
         // Capture a PackedScene once per bake. Detached instances neither pollute the
         // editable scene nor start gameplay; only copied vertex and proxy data survive.
@@ -34,13 +41,14 @@ public static partial class GlomeBaker
         {
             if (span.Asset(placement.Piece) is not { } asset) continue;
             var template = cache[asset];
+            var usage = timings?.PlaceSpan(span, asset);
             if (visible)
                 foreach (var mesh in template.Meshes)
                 {
                     var pose = placement.Pose * mesh.Pose;
                     int source = sources.AddEvaluated(span, placement.Frame, pose, mesh.Bounds);
                     foreach (var surface in mesh.Surfaces)
-                        surfaces.Add(surface with { Frame = placement.Frame, Pose = pose, OwnerIndex = source });
+                        surfaces.Add(surface with { Frame = placement.Frame, Pose = pose, OwnerIndex = source, Span = usage });
                 }
             foreach (var local in template.Proxies)
             {
@@ -62,6 +70,7 @@ public static partial class GlomeBaker
         void Visit(Node node, Transform3D parent, bool inherited)
         {
             if (node is S3Space3D or Viewport) return;
+            if (node is IGlomeSpanTemplate templateNode) templateNode.PrepareSpanTemplate();
             var pose = node is Node3D spatial ? parent * spatial.Transform : parent;
             bool visible = node is not Node3D { Visible: false } && (inherited || visibility == BakeVisibility.SelfVisible);
             if (GlomeMeshSource.Read(node) is { } mesh)

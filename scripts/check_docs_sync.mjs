@@ -194,10 +194,14 @@ async function checkSymbols() {
 
   const bufferPath = join(addon, 'Rendering/GlomeBuffers.cs');
   const bufferSource = read(bufferPath);
-  const strides = [...bufferSource.matchAll(/\bCheck<(\w+)>\(\s*(\d+)\s*,([\s\d,]+)\);/g)]
-    .map(([, symbol, number, offsets]) => ({
-      symbol, number: Number(number), offsets: offsets.split(',').map(offset => Number(offset.trim())),
-    }));
+  const constants = new Map([...bufferSource.matchAll(/\b(\w+Stride)\s*=\s*(\d+)\b/g)]
+    .map(([, name, value]) => [name, Number(value)]));
+  const strides = [...bufferSource.matchAll(/\bCheck<(\w+)>\(\s*(\w+)\s*,([\s\d,]+)\);/g)]
+    .map(([, symbol, stride, offsets]) => {
+      const number = constants.get(stride) ?? Number(stride);
+      if (!Number.isInteger(number) || number <= 0) fail(bufferPath, 'Unknown ABI stride ' + stride);
+      return { symbol, number, offsets: offsets.split(',').map(offset => Number(offset.trim())) };
+    });
   if (!strides.length) fail(bufferPath, 'No ABI stride assertions found');
   const fieldCount = await checkAbiLayout(bufferPath, bufferSource, strides);
 
