@@ -111,6 +111,8 @@ public static partial class GlomeBaker
 
         var native = options.ResolveMaterial == null ? new NativeMaterialTable() : null;
         var resolve = options.ResolveMaterial ?? native!.Resolve;
+        // Reuse only geometry within this extraction. Material overrides and owner IDs belong to instances.
+        var meshData = yieldIfNeeded == null ? new Dictionary<(Mesh, int), SurfaceData>() : null;
         Dictionary<PackedScene, SpanTemplate>? spanTemplates = null;
         await VisitChart(space, null, S3Frame.Identity, Transform3D.Identity, space.Visible);
         var env = space.Environment ?? new S3Environment();
@@ -171,7 +173,7 @@ public static partial class GlomeBaker
                                 sources.Meshes?.Add(mesh);
                             }
                             else index = sources.AddEvaluated(source.Node, frame, pose, source.Mesh.GetAabb());
-                            ExtractSurfaces(source, pose, frame, resolve, surfaces, index);
+                            ExtractSurfaces(source, pose, frame, resolve, surfaces, index, meshData);
                         }
                         if (source.CsgProxy(frame, pose) is { } solid)
                         {
@@ -199,8 +201,11 @@ public static partial class GlomeBaker
         }
     }
 
+    private sealed record SurfaceData(Vector3[] Vertices, Vector3[] Normals, Vector2[] Uvs, int[] Indices, bool Skinned);
+
     private static void ExtractSurfaces(GlomeMeshSource source, Transform3D pose, S3Frame frame,
-        Func<Material?, SurfaceTag> resolveMaterial, List<MeshSurface> surfaces, int ownerIndex)
+        Func<Material?, SurfaceTag> resolveMaterial, List<MeshSurface> surfaces, int ownerIndex,
+        Dictionary<(Mesh, int), SurfaceData>? cache = null)
     {
         float determinant = pose.Basis.Determinant();
         if (determinant == 0) return;
@@ -210,18 +215,25 @@ public static partial class GlomeBaker
             var topology = Topology(mesh, surface);
             if (topology is not (Mesh.PrimitiveType.Triangles or Mesh.PrimitiveType.TriangleStrip)) continue;
             bool strip = topology == Mesh.PrimitiveType.TriangleStrip;
-            using var arrays = mesh.SurfaceGetArrays(surface);
-            if (source.Node is MeshInstance3D { Skin: not null } || arrays[(int)Mesh.ArrayType.Bones].VariantType != Variant.Type.Nil)
+            if (cache == null || !cache.TryGetValue((mesh, surface), out var data))
+            {
+                using var arrays = mesh.SurfaceGetArrays(surface);
+                using var vertices = arrays[(int)Mesh.ArrayType.Vertex];
+                using var normals = arrays[(int)Mesh.ArrayType.Normal];
+                using var uvs = arrays[(int)Mesh.ArrayType.TexUV];
+                using var indices = arrays[(int)Mesh.ArrayType.Index];
+                using var bones = arrays[(int)Mesh.ArrayType.Bones];
+                data = new(vertices.AsVector3Array(), normals.AsVector3Array(), uvs.AsVector2Array(),
+                    indices.AsInt32Array(), bones.VariantType != Variant.Type.Nil);
+                cache?.Add((mesh, surface), data);
+            }
+            if (source.Node is MeshInstance3D { Skin: not null } || data.Skinned)
                 NativeMaterialTable.Warn(mesh, "skinning");
-            var vertices = arrays[(int)Mesh.ArrayType.Vertex].AsVector3Array();
-            var normals = arrays[(int)Mesh.ArrayType.Normal].AsVector3Array();
-            var uvs = arrays[(int)Mesh.ArrayType.TexUV].AsVector2Array();
-            var indices = arrays[(int)Mesh.ArrayType.Index].AsInt32Array();
             var material = source.MaterialAt(surface);
             var tag = resolveMaterial(material);
             var standard = material as BaseMaterial3D;
             Vector3 uvScale = standard?.Uv1Scale ?? Vector3.One, uvOffset = standard?.Uv1Offset ?? Vector3.Zero;
-            surfaces.Add(new(vertices, normals, uvs, indices, frame, pose, uvScale, uvOffset, tag, strip, ownerIndex));
+            surfaces.Add(new(data.Vertices, data.Normals, data.Uvs, data.Indices, frame, pose, uvScale, uvOffset, tag, strip, ownerIndex));
         }
     }
 

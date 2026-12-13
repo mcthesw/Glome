@@ -20,6 +20,40 @@ public partial class EditorChecks : RefCounted
     {
         Glome.StandaloneTests.CsgBakeChecks.Run();
         Glome.StandaloneTests.GeodesicSpanChecks.Run();
+        CheckSharedMesh();
+    }
+
+    private static void CheckSharedMesh()
+    {
+        var space = new S3Space3D { AutoStart = false, EquatorialGroundEnabled = false };
+        try
+        {
+            var mesh = new BoxMesh();
+            var red = new StandardMaterial3D { AlbedoColor = Colors.Red };
+            var blue = new StandardMaterial3D { AlbedoColor = Colors.Blue };
+            var left = new MeshInstance3D { Mesh = mesh, Position = Vector3.Left, MaterialOverride = red };
+            var right = new MeshInstance3D { Mesh = mesh, Position = Vector3.Right, MaterialOverride = blue };
+            space.AddChild(left);
+            space.AddChild(right);
+            var options = new GlomeBakeOptions(IncludeOwners: true, CaptureAuthoringSources: true,
+                ResolveMaterial: m => new(m == red ? 1 : m == blue ? 2 : 0, 0));
+            var bake = GlomeBaker.Bake(space, options);
+            var faces = bake.Geometry.Triangles;
+            if (faces.Length != 24) throw new InvalidOperationException("Expected two complete boxes");
+            for (int i = 0; i < faces.Length; i++)
+            {
+                bool isLeft = faces[i].A.V.X < 0;
+                var owner = isLeft ? left : right;
+                if (faces[i].Material != (isLeft ? 1 : 2) || bake.TriangleOwners![i] != owner ||
+                    bake.AuthoringSources!.SourceForTriangle(i) != owner)
+                    throw new InvalidOperationException("Shared mesh lost placement, material or picking source");
+            }
+            mesh.SubdivideWidth = 1;
+            if (GlomeBaker.Bake(space, options).Geometry.Triangles.Length <= faces.Length)
+                throw new InvalidOperationException("Shared mesh changes must be visible on the next bake");
+            GD.Print("Editor shared mesh: distinct overrides, picking and same-frame rebake passed.");
+        }
+        finally { space.Free(); }
     }
 
     public void RegisterView()
