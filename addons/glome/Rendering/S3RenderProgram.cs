@@ -19,11 +19,13 @@ public partial class S3RenderProgram : Resource
     public int PrewarmPipelineCount { get; init; } = int.MaxValue;
     public Func<ProgramBuffer[]>? CaptureSet1 { get; set; }
 
-    internal RDShaderSpirV GetComputeSpirV()
+    internal RDShaderSpirV GetComputeSpirV(bool viewport = false)
     {
         var file = Shader ?? throw new InvalidOperationException("Missing compute shader.");
         if (!string.IsNullOrEmpty(file.BaseError)) throw new InvalidOperationException(file.BaseError);
-        var spirv = file.GetSpirV();
+        var versions = file.GetVersionList();
+        var spirv = viewport && versions.Contains("viewport") ? file.GetSpirV("viewport")
+            : versions.Contains("base") ? file.GetSpirV("base") : file.GetSpirV();
         if (!string.IsNullOrEmpty(spirv.CompileErrorCompute)) throw new InvalidOperationException(spirv.CompileErrorCompute);
         if (spirv.BytecodeCompute.Length == 0) throw new InvalidOperationException($"No compute stage in {file.ResourcePath}.");
         return spirv;

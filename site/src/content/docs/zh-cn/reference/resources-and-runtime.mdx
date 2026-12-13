@@ -16,6 +16,7 @@ description: "S3Environment、S3RenderProgram、GlomeBaker、GlomeBuffers、Glom
 | `FogDensity` | `float` | `0` | 每米指数雾密度（`0` 关闭） |
 | `ShadingMode` | `S3ShadingMode` | `StandardLit` | `StandardLit`（0）、`Unlit`（1）或 `ClayClean`（2） |
 | `EquatorialGroundEnabled` | `bool` | `true` | 启用 $p_y = 0$ 解析赤道地面（须同时在 `S3Space3D` 启用） |
+| `GroundCapsSolid` | `bool` | `false` | 剖面视图是否填充赤道地面下方的切面 |
 | `GroundMaterial` | `StandardMaterial3D?` | `null` | 地面材质；留空时绘制程序化网格 |
 
 `EnvironmentBlock Capture(int groundMaterial)` 将颜色线性化，打包着色模式、地面索引与地面 UV 变换 `(0.25 × Uv1Scale.XY, Uv1Offset.XY)`。
@@ -35,7 +36,7 @@ description: "S3Environment、S3RenderProgram、GlomeBaker、GlomeBuffers、Glom
 ## S3BakeSnapshot 与 GlomeBakeOptions
 
 ```csharp title="记录类型"
-S3BakeSnapshot(long Revision, BakedGeometry Geometry, S3CollisionWorld Collision,
+S3BakeSnapshot(long Revision, BakedGeometry Geometry, CapsuleWorld Collision,
     Node3D[]? TriangleOwners, GlomeMaterials? Materials, GlomeLight[] Lights,
     EnvironmentBlock Environment)
 

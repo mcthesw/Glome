@@ -2,7 +2,10 @@
 #define GLOME_WORKGROUP local_size_x = 8, local_size_y = 8
 #endif
 layout(GLOME_WORKGROUP) in;
-layout(rgba8, set = 0, binding = 0) uniform writeonly image2D output_image;
+#ifndef GLOME_OUTPUT_ACCESS
+#define GLOME_OUTPUT_ACCESS writeonly
+#endif
+layout(rgba8, set = 0, binding = 0) uniform GLOME_OUTPUT_ACCESS image2D output_image;
 struct Triangle {
     vec4 plane, dual0, dual1, dual2;
     vec4 inv_k_material, uv01, uv2;
@@ -40,9 +43,11 @@ layout(set = 0, binding = 14) uniform sampler linear_clamp;
 
 layout(push_constant, std430) uniform Camera {
     vec4 right, up, back, pos;
-    vec4 lens;  // radius in metres, tan(vertical FOV/2), seconds, reserved
+    vec4 lens;  // radius in metres, tan(vertical FOV/2), seconds, S3ProjectionMode
     ivec4 dims; // width, height, node count, diagnostic ray count
 } camera;
+
+struct PrimaryRay { vec4 p, d; float lo, hi, pixel_angle; int disc; };
 
 const float PI = 3.14159265359;
 const float TAU = 6.28318530718;

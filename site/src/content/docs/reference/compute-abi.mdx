@@ -151,6 +151,7 @@ Define before `#include "glome_intersections.glslinc"`. `trace` runs them in thi
 
 | Hook | Call site |
 | --- | --- |
+| `GLOME_VIEWPORT` | The editor’s `viewport` variant reads a 224-byte projection buffer at Set 0 binding 15. The runtime `base` variant still uses only bindings 0 through 14. |
 | `GLOME_GROUND_HOLE(x)` | On equatorial crossing before ground coverage; return `true` to open a hole (pair with CPU `GroundMask(x) = !hole(x)`). |
 | `GLOME_OPAQUE_TWO_SIDED` | Skips ground alpha coverage, triangle face culling, and triangle alpha coverage. |
 | `GLOME_ANALYTIC_HIT(p,d,lo,any_hit,h)` | Between ground and BVH; update `h` respecting `[lo, h.t]` and `any_hit`. |

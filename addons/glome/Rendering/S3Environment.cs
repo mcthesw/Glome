@@ -17,6 +17,8 @@ public partial class S3Environment : Resource
     [Export] public float FogDensity { get; set; }
     [Export] public S3ShadingMode ShadingMode { get; set; }
     [Export] public bool EquatorialGroundEnabled { get; set; } = true;
+    /// <summary>The analytic equator closes a modelled slab with a soffit and aperture walls.</summary>
+    [Export] public bool GroundCapsSolid { get; set; }
     [Export] public StandardMaterial3D? GroundMaterial { get; set; }
 
     internal static EnvironmentBlock CaptureOrDefault(S3Environment? environment, int groundMaterial)
@@ -35,7 +37,7 @@ public partial class S3Environment : Resource
             Background = GlomeBuffers.Rgba(BackgroundColor.SrgbToLinear()),
             AmbientEnergy = GlomeBuffers.Rgb(AmbientColor.SrgbToLinear(), AmbientEnergy),
             FogDensity = GlomeBuffers.Rgb(FogColor.SrgbToLinear(), FogDensity),
-            ModeGroundMaterial = new((int)ShadingMode, EquatorialGroundEnabled ? groundMaterial : -1, 0, 0),
+            ModeGroundMaterial = new((int)ShadingMode, EquatorialGroundEnabled ? groundMaterial : -1, GroundCapsSolid ? 1 : 0, 0),
             GroundUvTransform = new(0.25f*scale.X, 0.25f*scale.Y, offset.X, offset.Y)
         };
     }

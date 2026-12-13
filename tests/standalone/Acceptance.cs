@@ -54,7 +54,8 @@ public partial class Acceptance : Node
                 Check(space.SceneFilePath == (cel ? Cel : Minimal), "actual packed scene");
                 var shader = cel ? space.RenderProgram!.Shader! :
                     GD.Load<RDShaderFile>("res://addons/glome/Shaders/glome_standard.glsl");
-                using var spirv = shader.GetSpirV();
+                if (!cel) Check(shader.GetVersionList().Contains("base"), "standard runtime variant");
+                using var spirv = cel ? shader.GetSpirV() : shader.GetSpirV("base");
                 Check(spirv.BytecodeCompute.Length > 0 && spirv.CompileErrorCompute == "", "imported compute stage");
                 var reference = cel && args.Contains("--cold") ? "04-fresh-custom-cel-compute" : "01-fresh-minimal-f6";
                 using var frame = Frame();

@@ -151,6 +151,7 @@ import AbiRecordDiagram from '../../../../components/diagrams/AbiRecordDiagram.a
 
 | 钩子 | 调用时机 |
 | --- | --- |
+| `GLOME_VIEWPORT` | 仅编辑器投影视图的 `viewport` 变体使用。它在 Set 0 的 binding 15 读取 224 字节投影参数。常规运行时使用 `base`，仍只需要 binding 0 到 14。 |
 | `GLOME_GROUND_HOLE(x)` | 有效赤道交点处、地面覆盖检测前；返回 `true` 挖孔（与 CPU `GroundMask(x) = !hole(x)` 互补）。 |
 | `GLOME_OPAQUE_TWO_SIDED` | 跳过地面裁切覆盖、三角形面剔除与三角形裁切覆盖。 |
 | `GLOME_ANALYTIC_HIT(p,d,lo,any_hit,h)` | 地面之后、BVH 之前；遵守 `[lo, h.t]` 与 `any_hit` 就地更新 `h`。 |

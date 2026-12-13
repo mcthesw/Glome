@@ -16,6 +16,7 @@ Types live in `Glome` unless noted as `Glome.Editor` or `Glome.Core`. [Custom ho
 | `FogDensity` | `float` | `0` | Exponential fog density ($\text{m}^{-1}$); `0` disables fog |
 | `ShadingMode` | `S3ShadingMode` | `StandardLit` | `StandardLit` (0), `Unlit` (1), or `ClayClean` (2) |
 | `EquatorialGroundEnabled` | `bool` | `true` | Enables analytical ground at $p_y = 0$ when also enabled on `S3Space3D` |
+| `GroundCapsSolid` | `bool` | `false` | Fill the cut below the equatorial ground in the section view |
 | `GroundMaterial` | `StandardMaterial3D?` | `null` | Ground material; `null` renders the procedural grid |
 
 `EnvironmentBlock Capture(int groundMaterial)` linearizes colors, packs mode and ground index, and stores ground UV transform `(0.25 × Uv1Scale.XY, Uv1Offset.XY)`.
@@ -35,7 +36,7 @@ Types live in `Glome` unless noted as `Glome.Editor` or `Glome.Core`. [Custom ho
 ## S3BakeSnapshot and GlomeBakeOptions
 
 ```csharp title="Records"
-S3BakeSnapshot(long Revision, BakedGeometry Geometry, S3CollisionWorld Collision,
+S3BakeSnapshot(long Revision, BakedGeometry Geometry, CapsuleWorld Collision,
     Node3D[]? TriangleOwners, GlomeMaterials? Materials, GlomeLight[] Lights,
     EnvironmentBlock Environment)
 

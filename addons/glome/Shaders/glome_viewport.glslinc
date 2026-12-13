@@ -1,0 +1,115 @@
+#ifdef GLOME_VIEWPORT
+layout(std430, set = 0, binding = 15) readonly buffer ViewportProjection {
+    dvec4 right, up, back, pos, map, section, lens;
+} projection;
+
+const double HALF_PI64 = 1.57079632679489661923lf;
+const int VIEW_DUAL_EQUIDISTANT = 1, VIEW_SECTION = 4, VIEW_EQUAL_EARTH = 5;
+struct ViewRay64 { dvec4 p, d; double lo, hi, pixel_angle; int disc; };
+
+// GLSL only specifies the trigonometric builtins for floats. Reduce to pi/4,
+// then evaluate sine and cosine together with double-precision coefficients.
+dvec2 viewport_sincos(double a) {
+    int n = int(round(a / HALF_PI64));
+    double x = a - double(n)*HALF_PI64, z = x*x;
+    double s = x*(1.lf+z*(-1.lf/6.lf+z*(1.lf/120.lf+z*(-1.lf/5040.lf+z*(1.lf/362880.lf+
+        z*(-1.lf/39916800.lf+z*(1.lf/6227020800.lf-z/1307674368000.lf)))))));
+    double c = 1.lf+z*(-1.lf/2.lf+z*(1.lf/24.lf+z*(-1.lf/720.lf+z*(1.lf/40320.lf+
+        z*(-1.lf/3628800.lf+z*(1.lf/479001600.lf+z*(-1.lf/87178291200.lf+z/20922789888000.lf)))))));
+    if ((n & 1) != 0) { double temp=s; s=c; c=-temp; }
+    return (n & 2) != 0 ? -dvec2(s,c) : dvec2(s,c);
+}
+
+// Šavrič et al. (2018). Keep the polynomial evaluation order in sync with EqualEarth.cs.
+dvec2 equal_earth_polynomial(double theta) {
+    const double a1 = 1.340264lf, a2 = -.081106lf, a3 = .000893lf, a4 = .003796lf;
+    precise double t2 = theta*theta, t6 = t2*t2*t2;
+    precise dvec2 result = dvec2(theta*(a1+a2*t2+t6*(a3+a4*t2)), a1+3.lf*a2*t2+t6*(7.lf*a3+9.lf*a4*t2));
+    return result;
+}
+
+bool equal_earth_ground(dvec2 xy, out dvec4 ground, inout double pixel_angle) {
+    const double m = .86602540378443864676lf;
+    if (abs(xy.y) > projection.lens.w+1e-14lf || abs(xy.x) > 2.lf*HALF_PI64/(m*1.340264lf)+1e-14lf)
+        return false;
+    precise double theta = xy.y/1.340264lf;
+    for (int i=0; i<6; ++i) {
+        dvec2 poly = equal_earth_polynomial(theta);
+        theta -= (poly.x-xy.y)/poly.y;
+    }
+    dvec2 sc = viewport_sincos(theta);
+    double slope = m*equal_earth_polynomial(theta).y;
+    precise double lon = xy.x*slope/sc.y;
+    if (abs(lon) > 2.lf*HALF_PI64+1e-14lf) return false;
+    dvec2 meridian = viewport_sincos(lon);
+    bool pole = abs(xy.y) >= projection.lens.w-4e-16lf;
+    double sin_lat = pole ? sign(xy.y) : sc.x/m;
+    double cos_lat = sqrt(max(0.lf,(1.lf-sin_lat)*(1.lf+sin_lat)));
+    if (!pole && abs(theta) > .95lf) {
+        const double top = 1.04719755119659774615lf, v = top*top;
+        double t = abs(theta), u = t*t;
+        double divided = -.081106lf + .000893lf*(u*u+u*v+v*v) + .003796lf*(u+v)*(u*u+v*v);
+        double polar_slope = projection.lens.w/top + t*(t+top)*divided;
+        double gap = max(0.lf,projection.lens.w-abs(xy.y))/polar_slope;
+        cos_lat = sqrt(viewport_sincos(gap).x*viewport_sincos(2.lf*top-gap).x)/m;
+    }
+    ground = (projection.pos*meridian.y + projection.right*meridian.x)*cos_lat + projection.back*sin_lat;
+    double parallel = slope*cos_lat/sc.y;
+    pixel_angle *= max(parallel,1.lf/max(parallel,sqrt(pixel_angle)));
+    return true;
+}
+
+bool viewport_ray(dvec2 uv, out ViewRay64 ray) {
+    ray = ViewRay64(dvec4(0),dvec4(0),0.lf,0.lf,0.lf,-1);
+    if (any(lessThan(uv,dvec2(0))) || any(greaterThan(uv,dvec2(1)))) return false;
+    dvec2 dims = dvec2(camera.dims.xy);
+    int mode = int(camera.lens.w);
+    if (mode == 0) {
+        dvec2 xy = (2.lf*uv-1.lf)*projection.lens.x;
+        ray.p = projection.pos;
+        ray.d = normalize(projection.right*(xy.x*dims.x/dims.y) - projection.up*xy.y - projection.back);
+        ray.lo = 0.00001lf; ray.hi = 4.lf*HALF_PI64;
+        ray.pixel_angle = 2.lf*projection.lens.x/dims.y;
+        return true;
+    }
+    double unit = projection.lens.z, zoom = projection.map.x;
+    dvec2 xy = (uv-.5lf)*dims*dvec2(1,-1)/unit;
+    dvec4 q;
+    ray.pixel_angle = HALF_PI64/(unit*zoom);
+    if (mode == VIEW_EQUAL_EARTH) {
+        ray.pixel_angle = 1.lf/(unit*zoom);
+        if (!equal_earth_ground(xy/zoom,q,ray.pixel_angle)) return false;
+    } else if (mode == VIEW_DUAL_EQUIDISTANT) {
+        ray.disc = xy.x <= 0.lf ? 0 : 1;
+        xy.x += ray.disc == 0 ? 1.lf : -1.lf;
+        double r = length(xy);
+        if (r > min(1.lf,zoom)+1e-14lf) return false;
+        dvec2 sc = viewport_sincos(HALF_PI64*r/zoom);
+        q = projection.pos*sc.y;
+        if (r > 0.lf) q += (projection.right*xy.x+projection.back*xy.y)*(sc.x/r);
+        if (ray.disc == 1) q = -q;
+    } else {
+        if (abs(xy.x)>2.lf+1e-14lf || abs(xy.y)>1.lf+1e-14lf) return false;
+        dvec2 angle = xy*(HALF_PI64/zoom);
+        angle.y += projection.section.w;
+        if (abs(angle.x)>2.lf*HALF_PI64+1e-14lf || abs(angle.y)>HALF_PI64+1e-14lf) return false;
+        dvec2 lon = viewport_sincos(angle.x), lat = viewport_sincos(angle.y);
+        q = (projection.pos*lon.y+projection.back*lon.x)*lat.y + projection.up*lat.x;
+        ray.p = q*projection.section.y-projection.right*projection.section.x;
+        ray.d = q*projection.section.x+projection.right*projection.section.y;
+        ray.hi = projection.section.z;
+        return true;
+    }
+    ray.p = q*projection.map.z+projection.up*projection.map.y;
+    ray.d = q*projection.map.y-projection.up*projection.map.z;
+    ray.hi = projection.map.w;
+    return true;
+}
+
+bool viewport_primary_ray(ivec2 pixel, out PrimaryRay ray) {
+    ViewRay64 v;
+    bool valid = viewport_ray((dvec2(pixel)+.5lf)/dvec2(camera.dims.xy),v);
+    ray = PrimaryRay(vec4(v.p),vec4(v.d),float(v.lo),float(v.hi),float(v.pixel_angle),v.disc);
+    return valid;
+}
+#endif

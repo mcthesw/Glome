@@ -7,6 +7,62 @@ vec4 pixel_direction(vec2 uv) {
     return normalize(-camera.back + camera.lens.y * (camera.right * uv.x * aspect - camera.up * uv.y));
 }
 
+const vec3 map_margin = vec3(0.105,0.118,0.133);
+
+bool map_view() {
+#ifdef GLOME_VIEWPORT
+    return camera.lens.w > 0.;
+#else
+    return false;
+#endif
+}
+
+bool primary_ray(ivec2 pixel, out PrimaryRay ray) {
+#ifdef GLOME_VIEWPORT
+    if (camera.lens.w >= 0.) {
+        return viewport_primary_ray(pixel,ray);
+    }
+#endif
+    ray = PrimaryRay(camera.pos,pixel_direction(screen_uv(pixel)),RAY_MIN,TAU,
+        2.0*camera.lens.y/float(camera.dims.y),-1);
+    return true;
+}
+
+// The transverse footprint is nonzero at a map origin. Vertical meridians
+// converge at the nadir, and the normal rays of a section at its plane poles.
+float primary_footprint(PrimaryRay ray, float t) {
+#ifdef GLOME_VIEWPORT
+    if (map_view()) {
+        float centre = int(camera.lens.w) == VIEW_SECTION ? 0.5*ray.hi : float(projection.lens.y);
+        return ray.pixel_angle*abs(cos(centre-t));
+    }
+#endif
+    return ray.pixel_angle*abs(sin(t));
+}
+
+// Local screen derivatives at the glint depth. A backward difference on a
+// disc rim never samples the other hemisphere.
+vec4 map_pixel_step(PrimaryRay ray, ivec2 axis, vec2 cs) {
+    ivec2 pixel=ivec2(gl_GlobalInvocationID.xy);
+    vec4 centre=ray.p*cs.x+ray.d*cs.y;
+    PrimaryRay other;
+    if (primary_ray(pixel+axis,other) && other.disc==ray.disc)
+        return other.p*cs.x+other.d*cs.y-centre;
+    if (primary_ray(pixel-axis,other) && other.disc==ray.disc)
+        return centre-other.p*cs.x-other.d*cs.y;
+    return vec4(0);
+}
+
+vec2 map_pixel_offset(PrimaryRay ray, vec4 point, float t) {
+    vec2 cs=vec2(cos(t),sin(t));
+    vec4 delta=point-(ray.p*cs.x+ray.d*cs.y);
+    vec4 dx=map_pixel_step(ray,ivec2(1,0),cs), dy=map_pixel_step(ray,ivec2(0,-1),cs);
+    float xx=dot(dx,dx), yy=dot(dy,dy), xy=dot(dx,dy);
+    float det=xx*yy-xy*xy;
+    if (det<1e-24) return vec2(1e10);
+    return mat2(yy,-xy,-xy,xx)*vec2(dot(dx,delta),dot(dy,delta))/det;
+}
+
 void write_probe(int i, Hit h) {
     probes[i].ids = ivec2(h.kind,h.id);
     probes[i].angle = h.t;
