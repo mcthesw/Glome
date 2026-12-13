@@ -13,7 +13,7 @@ public partial class GlomeEditorPlugin : EditorPlugin, ISerializationListener
     private GlomeEditorSession? session;
     private GlomeEditorBridge? bridge;
     private GlomeInspectorPlugin? inspector;
-    private bool visible;
+    private bool restoreTab;
     private int generation;
     /// <summary>Local bridge directory. Defaults to GLOME_BRIDGE_DIR or glome-bridge in the project user data directory.</summary>
     public static string? BridgeDirectory { get; set; }
@@ -25,14 +25,12 @@ public partial class GlomeEditorPlugin : EditorPlugin, ISerializationListener
         if (session == null) deferredState = state.Duplicate(true);
         else session.QueueState(state);
     }
-    public override bool _HasMainScreen() => true;
     public override string _GetPluginName() => "S³";
-    public override Texture2D _GetPluginIcon()
+    private static Texture2D TabIcon()
     {
         var theme = EditorInterface.Singleton.GetEditorTheme();
         return theme.GetIcon(theme.HasIcon("SphereMesh", "EditorIcons") ? "SphereMesh" : "Node3D", "EditorIcons");
     }
-    public override void _MakeVisible(bool value) { visible = value; session?.Visible(value); }
     public override void _EnterTree() => Open();
     private void Open()
     {
@@ -40,10 +38,10 @@ public partial class GlomeEditorPlugin : EditorPlugin, ISerializationListener
         if (session != null) return;
         inspector = new() { Undo = GetUndoRedo() };
         AddInspectorPlugin(inspector);
-        session = new(this);
+        session = new(this, TabIcon());
         session.QueueState(deferredState);
         deferredState = new();
-        session.Visible(visible);
+        if (restoreTab) session.Dock.MakeVisible();
         bridge = new(this);
     }
     public bool TryGetViewState(out S3Space3D? space, out S3Frame view, out D4 pivot,
@@ -88,6 +86,7 @@ public partial class GlomeEditorPlugin : EditorPlugin, ISerializationListener
         generation++;
         bridge = null;
         if (session == null) return;
+        restoreTab = session.Dock.IsVisibleInTree();
         deferredState = session.State();
         session.Dispose();
         session = null;

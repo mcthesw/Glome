@@ -31,7 +31,7 @@ public partial class GlomeInspectorPlugin : EditorInspectorPlugin
             var radius = new SpinBox
             {
                 Name = "ScaleToRadius", MinValue = 0.001, MaxValue = 10000, AllowGreater = true,
-                Step = 0.001, Prefix = "Scale to", Suffix = "m", TooltipText = "Target curvature radius"
+                Step = 0.001, Format = "Scale to %s m", TooltipText = "Target curvature radius"
             };
             var apply = new Button { Text = "Scale Entire Scene" };
             void Scale() => GlomeSceneScale.Apply(space, radius.Value, Undo);

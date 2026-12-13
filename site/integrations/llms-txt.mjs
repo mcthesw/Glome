@@ -34,7 +34,7 @@ export default function llmsTxt() {
         const lines = [
           '# Glome',
           '',
-          '> S³ non-Euclidean geometry engine for Godot 4.7 (.NET, Vulkan compute).',
+          '> S³ non-Euclidean geometry engine for Godot 4.8 (.NET, Vulkan compute).',
           '',
           '## Architectural invariants',
           '',

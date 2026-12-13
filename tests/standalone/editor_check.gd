@@ -75,8 +75,10 @@ func run() -> void:
 	var scene := OS.get_environment("GLOME_EDITOR_SCENE")
 	EditorInterface.open_scene_from_path(scene)
 	await frames(12)
-	EditorInterface.set_main_screen_editor("S³")
-	main_screen = EditorInterface.get_editor_main_screen().find_child("GlomeMainScreen", true, false)
+	var dock := EditorInterface.get_dock_by_name("S³")
+	if not check(dock != null, "S³ dock missing"): return
+	dock.make_visible()
+	main_screen = dock.get_node_or_null("GlomeMainScreen")
 	if not check(main_screen != null and main_screen.is_visible_in_tree(), "S³ main screen did not open"):
 		return
 	get_window().mode = Window.MODE_WINDOWED
@@ -113,6 +115,12 @@ func run() -> void:
 	var shot := get_viewport().get_texture().get_image()
 	if not check(shot.get_size() == Vector2i(1920,1080), "editor capture size: " + str(shot.get_size())): return
 	if not check(shot.save_png(OS.get_environment("GLOME_EDITOR_SHOT")) == OK, "saving editor capture"): return
+	# Hand focus back while the editor tree can still process deferred events.
+	dock.allow_switch_screen = true
+	var native := EditorInterface.get_dock_by_name("3D")
+	native.make_visible()
+	await frames(2)
+	if not check(native.is_visible_in_tree() and not main_screen.is_visible_in_tree(), "Cannot leave S³ dock"): return
 	print("[GLOME-EDITOR-PASS] ", scene)
 	get_tree().quit()
 

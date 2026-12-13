@@ -1,6 +1,6 @@
 # Glome
 
-An $S^3$ non-Euclidean geometry engine for Godot 4.7 (.NET, Vulkan compute).
+An $S^3$ non-Euclidean geometry engine for Godot 4.8 (.NET, Vulkan compute).
 
 <p align="center">
   <img src="docs/media/absent-sky-dusk-walk.gif" alt="Walking along a curved dusk corridor on S³ with antipodal arches overhead" width="560" />
@@ -22,8 +22,8 @@ Installation, quick start, authoring guides, and the Set 0 compute ABI reference
 
 **Requirements**
 
-- **.NET 10 SDK** for `Glome.Core` unit tests
-- **Godot 4.7.1 (.NET)**, matching export templates, and **Python 3.12** for Windows end-to-end add-on verification
+- **.NET 10 SDK** for the add-on and `Glome.Core` tests
+- **Godot 4.8 (.NET)**, matching export templates, and **Python 3.12** for Windows end-to-end add-on verification
 - **Node.js** and **pnpm** for building and checking `site/`
 
 **Tests**
@@ -33,7 +33,7 @@ Installation, quick start, authoring guides, and the Set 0 compute ABI reference
 dotnet test tests/Glome.Core.Tests/Glome.Core.Tests.csproj
 
 # End-to-end Godot + Vulkan + export verification (Windows)
-python tests/verify_standalone_addon.py --godot /path/to/Godot_v4.7.1-stable_mono_console
+python tests/verify_standalone_addon.py --godot /path/to/Godot_v4.8-stable_mono_console
 
 # Documentation design contract, build, and API/ABI sync checks
 node scripts/check_design_contract.mjs && pnpm --dir site build && node scripts/check_docs_sync.mjs

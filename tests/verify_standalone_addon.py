@@ -21,7 +21,7 @@ PROJECT = """config_version=5
 [application]
 config/name="FreshGlome"
 run/main_scene="res://addons/glome/Examples/Minimal.tscn"
-config/features=PackedStringArray("4.7", "C#", "Forward Plus")
+config/features=PackedStringArray("4.8", "C#", "Forward Plus")
 
 [dotnet]
 project/assembly_name="FreshGlome"
@@ -30,9 +30,9 @@ project/assembly_name="FreshGlome"
 enabled=PackedStringArray("res://addons/glome/plugin.cfg")
 """
 
-CS_PROJECT = """<Project Sdk="Godot.NET.Sdk/4.7.1">
+CS_PROJECT = """<Project Sdk="Godot.NET.Sdk/4.8.0">
   <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <EnableDynamicLoading>true</EnableDynamicLoading>
   </PropertyGroup>
 </Project>
@@ -141,8 +141,8 @@ def acceptance(godot: Path, addon_dir: Path, parent: Path, review: Path | None) 
     images.mkdir()
     print(f"Fresh acceptance workspace: {work}", flush=True)
     version = run([godot, "--version"], work, logs / "version.log")
-    if "4.7.1.stable.mono" not in version:
-        raise RuntimeError(f"Expected Godot 4.7.1 Mono, found {version}")
+    if not version.startswith("4.8.stable.mono."):
+        raise RuntimeError(f"Expected Godot 4.8 stable Mono, found {version}")
     fresh_project(project, addon_dir)
     run(["dotnet", "new", "sln", "--format", "sln", "-n", "FreshGlome"], project, logs / "new-solution.log")
     run(["dotnet", "sln", "FreshGlome.sln", "add", "FreshGlome.csproj"], project, logs / "add-project.log")

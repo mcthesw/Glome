@@ -1,6 +1,6 @@
 # Glome
 
-Glome is an $S^3$ non-Euclidean geometry engine plugin for Godot 4.7 (.NET, Vulkan compute) paired with a zero-Godot double-precision core library (`Glome.Core`).
+Glome is an $S^3$ non-Euclidean geometry engine plugin for Godot 4.8 (.NET, Vulkan compute) paired with a zero-Godot double-precision core library (`Glome.Core`).
 
 ## Spatial Geometry
 

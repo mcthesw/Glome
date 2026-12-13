@@ -19,7 +19,8 @@ internal sealed partial class GlomeEditorSession : IDisposable
         source.Connect(signal, target);
         _signals.Add((source, signal, target));
     }
-    private readonly VBoxContainer panel = new() { Visible = false, SizeFlagsVertical = Control.SizeFlags.ExpandFill };
+    internal EditorDock Dock { get; }
+    private readonly VBoxContainer panel = new() { SizeFlagsVertical = Control.SizeFlags.ExpandFill };
     private S3BakeSnapshot? displayedBake;
     private S3Frame submitted;
     private (S3BakeSnapshot Bake, S3Frame View, Vector2I Size, double Fov)? awaitingPresentation;
@@ -162,11 +163,19 @@ internal sealed partial class GlomeEditorSession : IDisposable
     private GlomeBakeDispatcher? _dispatcher;
     private IGlomeEditorViewProvider? _activeProvider;
 
-    public GlomeEditorSession(GlomeEditorPlugin plugin)
+    public GlomeEditorSession(GlomeEditorPlugin plugin, Texture2D icon)
     {
         this.plugin = plugin;
         panel.Name = "GlomeMainScreen";
-        EditorInterface.Singleton.GetEditorMainScreen().AddChild(panel);
+        Dock = new EditorDock
+        {
+            Title = plugin._GetPluginName(),
+            DockIcon = icon,
+            DefaultSlot = EditorDock.DockSlot.MainScreen,
+            AvailableLayouts = EditorDock.DockLayout.MainScreen
+        };
+        Dock.AddChild(panel);
+        plugin.AddDock(Dock);
         _image = new GlomeDropViewport
         {
             CanPlace = CanPlace, Place = Place,
@@ -189,6 +198,7 @@ internal sealed partial class GlomeEditorSession : IDisposable
         Listen(EditorInterface.Singleton.GetSelection(), "selection_changed", new Callable(plugin, nameof(plugin.PreviewSelectionChanged)));
         AddViewportControls();
         RefreshEditorTheme();
+        Listen(panel, Control.SignalName.VisibilityChanged, Callable.From(PanelVisibilityChanged));
         Listen(panel, Control.SignalName.ThemeChanged, Callable.From(RefreshEditorTheme));
         GlomeEditorViews.Changed += RefreshViews;
         _status = new Label { ClipText = true };
@@ -493,10 +503,12 @@ internal sealed partial class GlomeEditorSession : IDisposable
         overlay.QueueRedraw();
     }
 
-    public void Visible(bool visible)
+    private void PanelVisibilityChanged()
     {
-        panel.Visible = visible;
-        if (!visible) { StopFly(); CancelDrag(); _focus = null; }
+        if (panel.IsVisibleInTree()) return;
+        StopFly();
+        CancelDrag();
+        _focus = null;
     }
     public void StopFly()
     {
@@ -622,7 +634,8 @@ internal sealed partial class GlomeEditorSession : IDisposable
         ReleaseScene();
         RenderingServer.ForceSync();
         if (_image is GlomeDropViewport drop) { drop.CanPlace = null; drop.Place = null; }
-        panel.Free();
+        plugin.RemoveDock(Dock);
+        Dock.QueueFree();
     }
 }
 #endif

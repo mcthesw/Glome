@@ -1,11 +1,11 @@
 ---
 name: glome-live-debug
-description: Inspect and drive a running Godot 4.7 (.NET) Glome S³ Editor session via the passive local file bridge (status, snapshot, rebake, reload_scene, focus_node, set_camera, reload_shader) with zero open ports or UI clutter.
+description: Inspect and drive a running Godot 4.8 (.NET) Glome S³ Editor session via the passive local file bridge (status, snapshot, rebake, reload_scene, focus_node, set_camera, reload_shader) with zero open ports or UI clutter.
 ---
 
 # Glome Live Editor Bridge Skill
 
-When the user has a Godot 4.7 (.NET) project open with the **S³ Editor** (`GlomeEditorPlugin`) enabled, `GlomeEditorBridge` passively polls `editor-cmd.json` in the active bridge directory.
+When the user has a Godot 4.8 (.NET) project open with the **S³ Editor** (`GlomeEditorPlugin`) enabled, `GlomeEditorBridge` passively polls `editor-cmd.json` in the active bridge directory.
 
 ## Bridge Directory Resolution
 
