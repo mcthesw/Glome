@@ -18,7 +18,7 @@ public partial class S3CharacterController : Node3D
     [Export] public bool CaptureMouseOnStart { get; set; } = true;
     [Export] public bool EnableDefaultInput { get; set; } = true;
 
-    private S3MotorCore? _motor;
+    private EquatorialCharacter? _motor;
     private S3Camera3D? _camera;
     private Input.MouseModeEnum? _previousMouseMode;
     public bool Flying => _motor?.Flying ?? false;
@@ -45,7 +45,7 @@ public partial class S3CharacterController : Node3D
         return ground ? pose.Eye(radius, EyeHeight) : pose.Ground;
     }
 
-    internal void Bind(S3Camera3D camera, S3CollisionWorld world)
+    internal void Bind(S3Camera3D camera, CapsuleWorld world)
     {
         _camera = camera;
         var profile = new BodyProfile(BodyRadius, BodyHeight, EyeHeight);
@@ -55,7 +55,7 @@ public partial class S3CharacterController : Node3D
             _motor = new(world.Radius, Arrival(world.Radius, world.EquatorialGroundEnabled), profile, world);
             if (CaptureMouseOnStart && EnableDefaultInput && DisplayServer.GetName() != "headless") Capture();
         }
-        camera.DrivenEye = _motor.Camera;
+        camera.DrivenEye = _motor.VisualCamera;
     }
 
     internal void Unbind()
@@ -73,14 +73,14 @@ public partial class S3CharacterController : Node3D
         if (_motor == null || delta <= 0) return;
         var speed = Flying ? FlightSpeed : sprint ? SprintSpeed : WalkSpeed;
         _motor.Move(direction.X, direction.Y, direction.Z, speed * delta, seconds: delta);
-        _camera!.DrivenEye = _motor.Camera;
+        _camera!.DrivenEye = _motor.VisualCamera;
     }
 
     public void Look(Vector2 motion)
     {
         if (_motor == null) return;
         _motor.Look(motion.X * MouseSensitivity, -motion.Y * MouseSensitivity);
-        _camera!.DrivenEye = _motor.Camera;
+        _camera!.DrivenEye = _motor.VisualCamera;
     }
 
     public override void _PhysicsProcess(double delta)

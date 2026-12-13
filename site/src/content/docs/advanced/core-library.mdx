@@ -5,6 +5,12 @@ description: "Reference Glome.Core directly from any .NET project without Godot.
 
 `core/Glome.Core.csproj` exposes Glome's double-precision S³ math, spherical-cap BVH, swept collision, and acoustic path solver as a standalone library (`net8.0;net10.0`, zero Godot dependencies). It compiles `addons/glome/Core/` directly, sharing one source tree with the Godot add-on.
 
+The viewport adapters `S3ViewportCamera` and `S3OverlayProjection` use Godot pixel types and ship only with the add-on.
+
+## Migrating collision queries
+
+Replace `S3CollisionWorld` with `CapsuleWorld` and `S3MotorCore` with `EquatorialCharacter`. Call `SweepCapsule` or `FindFloor` directly on `bake.Collision` and remove the intermediate `CreateCapsuleWorld()` call. Body height includes both hemispheres. For `S3Capsule`, subtract the diameter from the full height and clamp the axis length to zero or greater.
+
 ## Add the project reference
 
 Reference `core/Glome.Core.csproj` from your `.NET` project:
@@ -38,7 +44,7 @@ D4 point = quarter.P; // (1, 0, 0, 0)
 
 ## Oriented character queries
 
-Create a query world with `S3CollisionWorld.CreateCapsuleWorld()`. An `S3Capsule(radius, axisLength)` uses metres and takes the upper sphere centre as its pose. Use `Eye` and `Sole` to convert between eye and foot frames. `SweepCapsule` tests translation and rotation between two frames. `ResolveOverlap` handles an initially embedded capsule, and `FindFloor` returns walkable support beneath an oriented foot frame.
+Create a query world with `new CapsuleWorld(radius, proxies)`. An `S3Capsule(radius, axisLength)` uses metres and takes the upper sphere centre as its pose. Use `Eye` and `Sole` to convert between eye and foot frames. `SweepCapsule` tests translation and rotation between two frames. `ResolveOverlap` handles an initially embedded capsule, and `FindFloor` returns walkable support beneath an oriented foot frame.
 
 `CharacterGround.StepUp` tests headroom, forward clearance and support before returning a new pose. Apply it only on success. For airborne motion, `S3Gravity.SampleAcceleration(position)` projects the chosen vertical onto the tangent space and returns acceleration in m/s².
 

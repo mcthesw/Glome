@@ -40,7 +40,7 @@ public static partial class GlomeBaker
     private sealed record MeshSurface(Vector3[] Vertices, Vector3[] Normals, Vector2[] Uvs, int[] Indices,
         S3Frame Frame, Transform3D Pose, Vector3 UvScale, Vector3 UvOffset, SurfaceTag Tag, bool Strip, int OwnerIndex);
 
-    private sealed record BakeResult(BakedGeometry Geometry, S3CollisionWorld Collision, int[]? OwnerIndices);
+    private sealed record BakeResult(BakedGeometry Geometry, CapsuleWorld Collision, int[]? OwnerIndices);
 
     private sealed class Sources(GlomeBakeOptions options)
     {

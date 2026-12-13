@@ -47,13 +47,13 @@ An 8-double canonicalized $\mathrm{Spin}(4) \cong SU(2)_L \times SU(2)_R$ double
 _Avoid_: 4D Euler angles, anchor offset
 
 **Walkable Deck (`WalkableBoxShape3D`)** / **可走台面**:
-A box collision resource whose local $+Y$ face supports walking elevation (`S3Elevation`, step-up `0.45 m`) while its sides and soffit remain solid; a sheared box represents stairs or a ramp.
+A box collision resource whose local $+Y$ face supports walking elevation (`EquatorialCharacter`, step-up `0.45 m`) while its sides and soffit remain solid; a sheared box represents stairs or a ramp.
 _Avoid_: Floor mesh, navmesh platform
 
 ## Rendering & Architecture
 
 **Bake Snapshot (`S3BakeSnapshot`)** / **烘焙快照**:
-A revisioned output of `GlomeBaker.Bake` / `BakeAsync` combining `BakedGeometry` (geodesic triangles + spherical-cap BVH), `S3CollisionWorld`, `GlomeMaterials`, `GlomeLight[]`, and `EnvironmentBlock`; `Revision` increments on publication while `Collision.ReplaceProxy` may update individual proxies in place afterward.
+A revisioned output of `GlomeBaker.Bake` / `BakeAsync` combining `BakedGeometry` (geodesic triangles + spherical-cap BVH), `CapsuleWorld`, `GlomeMaterials`, `GlomeLight[]`, and `EnvironmentBlock`; `Revision` increments on publication while `Collision.ReplaceProxy` may update individual proxies in place afterward.
 _Avoid_: Scene cache, mesh batch
 
 **Spherical-Cap BVH** / **球冠 BVH**:

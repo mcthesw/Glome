@@ -11,34 +11,35 @@ internal readonly struct CapsuleFeature
     private readonly CollisionProxy? _proxy;
     private readonly GeodesicTriangle? _face;
     private readonly CollisionFace _bounds;
-    private readonly bool _walkable, _guided;
+    private readonly bool _walkable;
     internal readonly int Id;
     internal CapsuleFeature(CollisionFace face, int id) =>
-        (_face, _bounds, _walkable, _guided, Id) = (face.Triangle, face, face.Walkable, face.Guided, id);
+        (_face, _bounds, _walkable, Id) = (face.Triangle, face, face.Walkable, id);
     internal CapsuleFeature(CollisionProxy proxy, int id) =>
         (_proxy, _walkable, Id) = (proxy, proxy.WalkableTop, id);
     internal static CapsuleFeature Ground => new();
     internal bool IsGround => _proxy == null && _face == null;
     internal bool CanSupport => IsGround || _walkable;
+    internal bool UsesGroundMask => IsGround || _bounds.GroundBoundary;
 
-    internal bool MayReach(AxisSegment a, AxisSegment b, double sinRadius)
+    internal bool MayReach(AxisSegment a, AxisSegment b, double sinRadius, double clearPlane)
     {
         if (_proxy != null)
         {
             foreach (var plane in _proxy.Solid.Faces)
-                if (Clear(plane, a, b, sinRadius)) return false;
+                if (Clear(plane, a, b, clearPlane)) return false;
         }
         else
         {
             if (_face != null && (Clear(_bounds.EdgeA, a, b, sinRadius) || Clear(_bounds.EdgeB, a, b, sinRadius) ||
                 Clear(_bounds.EdgeC, a, b, sinRadius))) return false;
             var plane = _face?.Plane ?? D4.Up;
-            if (Clear(plane, a, b, sinRadius) || Clear(-plane, a, b, sinRadius)) return false;
+            if (Clear(plane, a, b, clearPlane) || Clear(-plane, a, b, clearPlane)) return false;
         }
         return true;
     }
 
-    private static bool Clear(D4 plane, AxisSegment a, AxisSegment b, double limit) =>
+    internal static bool Clear(D4 plane, AxisSegment a, AxisSegment b, double limit) =>
         plane.Dot(a.Head) > limit && plane.Dot(a.Base) > limit &&
         plane.Dot(b.Head) > limit && plane.Dot(b.Base) > limit;
 
@@ -73,11 +74,56 @@ internal readonly struct CapsuleFeature
     internal (D4 Axis, double Distance, D4 Plane) Closest(AxisSegment axis)
     {
         var a = axis.Head;
+        // A spine straddling a triangle has an exact zero-distance witness.
+        // The shortest exit chooses one face normal consistently across a tiled plane.
+        if (_face is {} tri)
+        {
+            double ha=tri.Plane.Dot(a), hb=tri.Plane.Dot(axis.Base);
+            // On one side of a great plane the signed sine is concave along
+            // the short spine. Its smaller endpoint is the global minimum
+            // whenever that endpoint projects inside the finite triangle.
+            if (ha*hb>=0)
+            {
+                bool first=Math.Abs(ha)<=Math.Abs(hb);
+                var endpoint=first ? a : axis.Base;
+                if (tri.Dual0.Dot(endpoint)>=0 && tri.Dual1.Dot(endpoint)>=0 && tri.Dual2.Dot(endpoint)>=0)
+                {
+                    double h=first ? ha : hb;
+                    return (endpoint,Math.Asin(Math.Min(1,Math.Abs(h))),h>=0 ? tri.Plane : -tri.Plane);
+                }
+            }
+            else
+            {
+                var crossing=(a*Math.Abs(hb)+axis.Base*Math.Abs(ha)).Unit();
+                if (tri.Dual0.Dot(crossing)>=0 && tri.Dual1.Dot(crossing)>=0 && tri.Dual2.Dot(crossing)>=0)
+                {
+                    double side=Math.Abs(ha)>=Math.Abs(hb) ? ha : hb;
+                    return (crossing,0,side>=0 ? tri.Plane : -tri.Plane);
+                }
+            }
+        }
         var (distance, plane) = Distance(a);
         if (a == axis.Base || plane.Dot(axis.Base.Reject(a)) >= -1e-14) return (a, distance, plane);
         var b = axis.Base;
         (distance, plane) = Distance(b);
         if (plane.Dot(a.Reject(b)) >= -1e-14) return (b, distance, plane);
+        D4 interior = default;
+        if (_proxy != null) _proxy.Solid.TryClosestEdge(axis, out interior);
+        else if (_face is {} f && f.Plane.Dot(a) * f.Plane.Dot(b) > 0)
+        {
+            var search = new AxisEdgeSearch(axis);
+            void Edge(D4 x, D4 y) => search.Test(x, y, y.Reject(x).Unit(), x.Reject(y));
+            Edge(f.A.V, f.B.V);
+            Edge(f.B.V, f.C.V);
+            Edge(f.C.V, f.A.V);
+            interior = search.Point;
+        }
+        if (interior != default)
+        {
+            (distance, plane) = Distance(interior);
+            if (Math.Abs(plane.Dot(axis.Base.Reject(interior))) < 1e-12)
+                return (interior, distance, plane);
+        }
         D4 point = b;
         // Bisection on the normalized axis chord. A 2 m axis has a residual
         // interval under 2 micrometres after twenty iterations.
@@ -103,18 +149,9 @@ internal readonly struct CapsuleFeature
         if (_face != null && _walkable)
         {
             walk = _face.A.Normal;
-            if (_guided)
-                walk = _face.A.Normal * _face.Dual0.Dot(point) + _face.B.Normal * _face.Dual1.Dot(point)
-                     + _face.C.Normal * _face.Dual2.Dot(point);
             walk = walk.Reject(point).Unit();
         }
-        D2 uv = default;
-        if (_face != null && _guided)
-        {
-            double a = _face.Dual0.Dot(point), b = _face.Dual1.Dot(point), c = _face.Dual2.Dot(point);
-            uv = (_face.A.Uv * a + _face.B.Uv * b + _face.C.Uv * c) * (1 / (a + b + c));
-        }
         return new(fraction, point, normal, walk, IsGround ? -1 : Id,
-            _face?.Surface ?? 0, _guided, Math.Max(0, penetration), uv);
+            _face?.Surface ?? 0, Math.Max(0, penetration), _bounds.SmoothShaft);
     }
 }

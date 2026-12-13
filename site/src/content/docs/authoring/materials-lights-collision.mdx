@@ -47,7 +47,7 @@ Place enabled `CollisionShape3D` nodes inside your charts.
 
 Enable **Overlays → Collision** and select a chart or collider to see its baked proxies. Cyan lines outline solid shapes. Green top faces identify the local `+Y` surfaces of walkable boxes.
 
-Shear a `WalkableBoxShape3D` to build a continuous ramp over stairs. `S3Elevation` steps up to **0.45 m**, follows the deck downhill, and applies **9.81 m/s²** gravity off ledges.
+Shear a `WalkableBoxShape3D` to build a continuous ramp over stairs. `EquatorialCharacter` steps up to **0.45 m**, follows the deck downhill, and applies **9.81 m/s²** gravity off ledges.
 
 During a full built-in editor bake, the Output panel prints `[GLOME-BAKE]` with the view name and six wall times in milliseconds. **Extract** covers scene data extraction, **Texture** captures and packs texture data, **Project** projects mesh vertices, **BVH** builds the search tree, **Pack** prepares GPU buffers, and **Upload** measures render-thread resource submission.
 

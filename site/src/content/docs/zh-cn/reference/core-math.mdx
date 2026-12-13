@@ -55,11 +55,11 @@ description: "Glome.Core 双精度 S³ 标架、中心投影、球冠 BVH 求交
   - 启用地面且未设 `groundMask` 时默认 `hi = π`，否则 `2π`。
   - 角距离相等时三角形优先于地面，三角形间取较小索引。
 
-## S3CollisionWorld 与 S3MotorCore
+## CapsuleWorld 与 EquatorialCharacter
 
 - `CollisionProxy(chart, radius, transform, halfExtents, ProxyShape, walkableTop = false)` 表示投影后的实体 `Box` 或 `Cylinder`（`walkableTop` 将局部 `+Y` 标为可走台面）。
-- `S3CollisionWorld`：提供 `Radius`、`EquatorialGroundEnabled`、`ProxyCount`、`HasElevation`、`SupportHeight(ground, ceiling)`、`ReplaceProxy(id, proxy)`、`SweepSphere(ray, arc, bodyRadius, out first, out normal)`、`ClearPlacement` 与分步滑移 `Move`（子弧 $\le 0.18\text{ rad}$）。
-- `S3MotorCore(radius, arrival, BodyProfile, collision)`：管理步行/飞行（`Flying`、`Camera`、`Pitch`）、`SetWorld`、`Visit`、`ToggleFlight`、`FlyTo`、`ClearPlacement`、`Look`（步行俯仰限幅 `[-1.54, 1.54]` rad）与 `Move`。可走台面支持 `0.45 m` 上台阶与 `9.81 m/s²` 重力；即使水平输入为零也应传入 `seconds` 以驱动下落积分。
+- `CapsuleWorld`：提供 `Radius`、`EquatorialGroundEnabled`、`ProxyCount`、`HasElevation`、`SupportHeight(ground, ceiling)`、`ReplaceProxy(id, proxy)`、`SweepSphere(ray, arc, bodyRadius, out first, out normal)`、`ClearPlacement` 与分步滑移 `Move`（子弧 $\le 0.18\text{ rad}$）。
+- `EquatorialCharacter(radius, arrival, BodyProfile, collision)`：管理步行/飞行（`Flying`、`Camera`、`Pitch`）、`SetWorld`、`Visit`、`ToggleFlight`、`FlyTo`、`ClearPlacement`、`Look`（步行俯仰限幅 `[-1.54, 1.54]` rad）与 `Move`。可走台面支持 `0.45 m` 上台阶与 `9.81 m/s²` 重力；即使水平输入为零也应传入 `seconds` 以驱动下落积分。
 
 ## S3AcousticPath
 

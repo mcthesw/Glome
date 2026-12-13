@@ -55,11 +55,11 @@ description: "Double-precision Glome.Core types for S³ frames, central projecti
   - Default `hi` is $\pi$ when equatorial ground is enabled without `groundMask`, otherwise $2\pi$.
   - Equal-angle ties prefer triangles over ground, then lower triangle index.
 
-## S3CollisionWorld and S3MotorCore
+## CapsuleWorld and EquatorialCharacter
 
 - `CollisionProxy(chart, radius, transform, halfExtents, ProxyShape, walkableTop = false)` represents a projected solid `Box` or `Cylinder` (`walkableTop` enables support on local `+Y`).
-- `S3CollisionWorld`: exposes `Radius`, `EquatorialGroundEnabled`, `ProxyCount`, `HasElevation`, `SupportHeight(ground, ceiling)`, `ReplaceProxy(id, proxy)`, `SweepSphere(ray, arc, bodyRadius, out first, out normal)`, `ClearPlacement`, and sliding `Move` (subarcs $\le 0.18\text{ rad}$).
-- `S3MotorCore(radius, arrival, BodyProfile, collision)`: tracks walking/flight (`Flying`, `Camera`, `Pitch`), `SetWorld`, `Visit`, `ToggleFlight`, `FlyTo`, `ClearPlacement`, `Look` (walking pitch clamped to `[-1.54, 1.54]` rad), and `Move`. Walkable decks use `0.45 m` step-up and `9.81 m/s²` gravity; pass elapsed `seconds` to `Move` even with zero horizontal input so falling integrates smoothly.
+- `CapsuleWorld`: exposes `Radius`, `EquatorialGroundEnabled`, `ProxyCount`, `HasElevation`, `SupportHeight(ground, ceiling)`, `ReplaceProxy(id, proxy)`, `SweepSphere(ray, arc, bodyRadius, out first, out normal)`, `ClearPlacement`, and sliding `Move` (subarcs $\le 0.18\text{ rad}$).
+- `EquatorialCharacter(radius, arrival, BodyProfile, collision)`: tracks walking/flight (`Flying`, `Camera`, `Pitch`), `SetWorld`, `Visit`, `ToggleFlight`, `FlyTo`, `ClearPlacement`, `Look` (walking pitch clamped to `[-1.54, 1.54]` rad), and `Move`. Walkable decks use `0.45 m` step-up and `9.81 m/s²` gravity; pass elapsed `seconds` to `Move` even with zero horizontal input so falling integrates smoothly.
 
 ## S3AcousticPath
 

@@ -7,7 +7,7 @@ using System.Linq;
 namespace Glome;
 
 public sealed record S3BakeSnapshot(long Revision, BakedGeometry Geometry,
-                                    S3CollisionWorld Collision, Node3D[]? TriangleOwners, GlomeMaterials? Materials,
+                                    CapsuleWorld Collision, Node3D[]? TriangleOwners, GlomeMaterials? Materials,
                                     GlomeLight[] Lights, EnvironmentBlock Environment)
 {
     public GlomeAuthoringSources? AuthoringSources { get; init; }
@@ -103,7 +103,7 @@ public partial class S3Space3D : Node3D
     internal double EffectiveRadius(double value) => ConstrainRadius(value);
     protected virtual void OnRadiusChanged() { }
 
-    internal S3BakeSnapshot Publish(BakedGeometry geometry, S3CollisionWorld collision, Node3D[]? owners, GlomeMaterials? materials,
+    internal S3BakeSnapshot Publish(BakedGeometry geometry, CapsuleWorld collision, Node3D[]? owners, GlomeMaterials? materials,
                                     GlomeLight[] lights, EnvironmentBlock environment, GlomeLightSource[] lightSources,
                                     GlomeAuthoringSources? sources) =>
         LastBake = new(BakeRevision + 1, geometry, collision, owners, materials, lights, environment)

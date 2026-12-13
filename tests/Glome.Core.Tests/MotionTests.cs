@@ -24,9 +24,9 @@ public sealed class MotionTests
     [TestMethod]
     public void FloorlessPlacementCanCrossTheEquatorAndRetainsAllFourFrameAxes()
     {
-        var space = new S3CollisionWorld(Radius, [], equatorialGroundEnabled: false);
+        var space = new CapsuleWorld(Radius, [], equatorialGroundEnabled: false);
         var arrival = Origin.Travel(Origin.Up, 0.2).Roll(0.12);
-        var motor = new S3MotorCore(Radius, new(arrival, 0), new(0.2,1.8,1.1), space);
+        var motor = new EquatorialCharacter(Radius, new(arrival, 0), new(0.2,1.8,1.1), space);
         Assert.AreEqual(arrival, motor.Camera);
         motor.ToggleFlight();
         Assert.IsTrue(motor.Flying);
@@ -44,7 +44,7 @@ public sealed class MotionTests
     public void BoxStopsLongSweepsAndSlidesAlongItsWall()
     {
         var wall = Obstacle(4, new(8, 2, 0.1, 0), ProxyShape.Box);
-        var world = new S3CollisionWorld(Radius, [wall]);
+        var world = new CapsuleWorld(Radius, [wall]);
         var positions = new List<D4>();
         var straight = world.Move(Origin, D4.Back, 20, 0.25, 1.1, positions.Add);
         double stop = GeodesicChart(3.9, -0.25);
@@ -60,7 +60,7 @@ public sealed class MotionTests
     {
         var cylinder = Obstacle(0, new(1, 2, 1, 0), ProxyShape.Cylinder);
         var wall = Obstacle(5, new(6, 2, 0.25, 0), ProxyShape.Box);
-        var world = new S3CollisionWorld(Radius, [cylinder, wall]);
+        var world = new CapsuleWorld(Radius, [cylinder, wall]);
         var clear = world.ClearPlacement(Origin, 0.3, 1.2);
         Assert.AreEqual(GeodesicChart(1.0, 0.3), Math.Abs(clear.P.X / clear.P.W) * Radius, 0.002);
         Assert.AreEqual(0, clear.P.Y, 1e-12);
@@ -79,19 +79,22 @@ public sealed class MotionTests
         // Inverse Y translation puts the box two metres above the equator.
         var transform = new ProxyTransform(D4.Right, new(0, 1, 0, -2), new(0, 0, 1, -3),
                                            new(1, 1, 1, 0), Math.Sqrt(13));
-        var world = new S3CollisionWorld(Radius, [new(Origin, Radius, transform, new(4, 0.25, 0.5, 0), ProxyShape.Box)]);
+        var world = new CapsuleWorld(Radius, [new(Origin, Radius, transform, new(4, 0.25, 0.5, 0), ProxyShape.Box)]);
         var shortBody = world.Move(Origin, D4.Back, 5, 0.2, 1.4);
-        var tallBody = world.Move(Origin, D4.Back, 5, 0.2, 1.7);
+        const double height = 2.05, radius = 0.2;
+        var tallBody = world.Move(Origin, D4.Back, 5, radius, height);
         Assert.AreEqual(5, Radius * Origin.P.AngleTo(shortBody.P), 1e-12);
-        // Tall body (1.7 m) brushes the lower front edge at y = 1.75 m, z = 2.5 m with 0.2 m geodesic radius.
-        double edgeOffset = Math.Sqrt(0.2 * 0.2 - 0.05 * 0.05);
-        Assert.AreEqual(GeodesicChart(2.5, -edgeOffset), ChartZ(tallBody), 0.002);
+        // The top hemisphere's centre is one radius below the crown. At this
+        // height it meets the vertical face, not the rounded lower edge.
+        double latitude = (height - radius) / Radius;
+        double offset = Math.Asin(Math.Sin(radius / Radius) / Math.Cos(latitude));
+        Assert.AreEqual(GeodesicChart(2.5, -Radius * offset), ChartZ(tallBody), 0.002);
     }
 
     [TestMethod]
     public void WalkAndFlightTransportTheViewAndItsEquatorialFootprint()
     {
-        var motor = new S3MotorCore(Radius, new(Origin, 0), new(0.2, 1.8, 1.1));
+        var motor = new EquatorialCharacter(Radius, new(Origin, 0), new(0.2, 1.8, 1.1));
         Assert.IsTrue(motor.Grounded);
         motor.Look(0.35, 0.2);
         motor.Move(0, 1, 1, 4);
@@ -110,6 +113,18 @@ public sealed class MotionTests
         Assert.IsFalse(motor.Flying);
         Assert.IsLessThan(1e-12, (flight.P.Reject(D4.Up).Unit() - motor.Camera.P.Reject(D4.Up).Unit()).Length);
         Assert.AreEqual(Math.Sin(1.1 / Radius), motor.Camera.P.Y, 1e-12);
+    }
+
+    [TestMethod]
+    public void LeavingFlightInsideAnOpeningPreservesSublevelHeight()
+    {
+        var shaft = new CapsuleWorld(Radius, [], coversGround: p => p.W < 0.9);
+        var motor = new EquatorialCharacter(Radius, new(Origin, 0), new(0.2, 1.8, 1.1), shaft);
+        var below = Origin.Travel(-D4.Up, 2.0 / Radius);
+        motor.FlyTo(below);
+        motor.ToggleFlight();
+        Assert.IsFalse(motor.Grounded);
+        Assert.IsLessThan(1e-12, (motor.Camera.P - below.P).Length);
     }
 
     [TestMethod]

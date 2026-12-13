@@ -6,5 +6,8 @@ namespace Glome.Core;
 public readonly record struct S3Gravity(D4 Vertical, double Strength)
 {
     public D4 SampleAcceleration(D4 position) => -Vertical.Reject(position) * Strength;
-    public static S3Gravity Standard => new(D4.Up, S3MotorCore.Gravity);
+    public double SpecificPotential(D4 position, double radius) => Strength * radius * Vertical.Dot(position);
+
+    public const double StandardStrength = 9.81;
+    public static S3Gravity Standard => new(D4.Up, StandardStrength);
 }

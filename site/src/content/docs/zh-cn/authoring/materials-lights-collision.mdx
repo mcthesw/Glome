@@ -47,7 +47,7 @@ description: "支持烘焙的 StandardMaterial3D 属性、球面光源，以及�
 
 开启 **Overlays → Collision**，选中切图或碰撞体即可查看其烘焙代理。青色线框勾勒实体形状，绿色顶面标出可走盒体的局部 `+Y` 支撑面。
 
-对 `WalkableBoxShape3D` 施加剪切变换即可制作楼梯斜坡。`S3Elevation` 支持最高 **0.45 m** 的上台阶高度，下坡贴合台面，离开边缘按 **9.81 m/s²** 重力下落。
+对 `WalkableBoxShape3D` 施加剪切变换即可制作楼梯斜坡。`EquatorialCharacter` 支持最高 **0.45 m** 的上台阶高度，下坡贴合台面，离开边缘按 **9.81 m/s²** 重力下落。
 
 内置视图完整重烘时，输出面板会打印 `[GLOME-BAKE]`、视图名及六项耗时（毫秒）。**Extract** 提取场景数据，**Texture** 读取和打包纹理，**Project** 投影网格顶点，**BVH** 构建搜索树，**Pack** 准备 GPU 缓冲区，**Upload** 记录渲染线程提交资源所花的时间。
 

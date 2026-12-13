@@ -22,7 +22,7 @@ public sealed class CapsuleTests
     public void RotatingUnderCeilingHitsWithoutTranslatingTheEye()
     {
         var ceiling = Box(0, 1, new(2, 0.05, 2, 0));
-        var world = new S3CollisionWorld(Radius, [ceiling], false).CreateCapsuleWorld();
+        var world = new CapsuleWorld(Radius, [ceiling], false);
         var flat = Chart.Roll(Math.PI / 2);
         Assert.IsTrue(world.SweepCapsule(Body, flat, flat.Roll(Math.PI / 2), out var hit));
         Assert.IsTrue(hit.Fraction is > 0.1 and < 0.8);
@@ -34,7 +34,7 @@ public sealed class CapsuleTests
         var tread = Box(0.7, 0.08, new(0.45, 0.08, 0.8, 0), deck: true);
         var lintel = Box(0, 2.04, new(1, 0.05, 0.8, 0));
         CharacterGround Solver(params CollisionProxy[] obstacles) =>
-            new(new S3CollisionWorld(Radius, obstacles, false).CreateCapsuleWorld(), Body, 0.18, 0.32);
+            new(new CapsuleWorld(Radius, obstacles, false), Body, 0.18, 0.32);
         var eye = Body.Eye(Chart, Radius);
         var delta = eye.Right * 0.5;
         Assert.IsTrue(Solver(tread).StepUp(eye, delta, out var stepped, out var hit));

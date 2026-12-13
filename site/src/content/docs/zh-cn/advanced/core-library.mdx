@@ -5,6 +5,12 @@ description: "在任意 .NET 项目中无 Godot 依赖地引用 Glome.Core。"
 
 `core/Glome.Core.csproj` 将 Glome 的双精度 S³ 数学、球冠 BVH、连续碰撞与声路求解打包为独立库（目标框架 `net8.0;net10.0`，零 Godot 依赖），直接编译 `addons/glome/Core/`，与插件共用同一份源码。
 
+视口适配器 `S3ViewportCamera` 和 `S3OverlayProjection` 使用 Godot 的像素坐标类型，仅随插件提供。
+
+## 从旧碰撞接口迁移
+
+用 `CapsuleWorld` 替换 `S3CollisionWorld`，用 `EquatorialCharacter` 替换 `S3MotorCore`。直接在 `bake.Collision` 上调用 `SweepCapsule` 或 `FindFloor`，删除中间的 `CreateCapsuleWorld()` 调用。角色高度包含两端半球，传给 `S3Capsule` 的轴长是身高减去直径，最低为零。
+
 ## 添加项目引用
 
 在任意 `.NET` 项目中直接引用 `core/Glome.Core.csproj`：
@@ -38,7 +44,7 @@ D4 point = quarter.P; // (1, 0, 0, 0)
 
 ## 有朝向的角色查询
 
-用 `S3CollisionWorld.CreateCapsuleWorld()` 创建查询世界。`S3Capsule(radius, axisLength)` 以米为单位，姿态原点是上端球心。用 `Eye` 和 `Sole` 在眼部与脚底标架之间转换。`SweepCapsule` 检测两个标架之间的平移与旋转，`ResolveOverlap` 处理起始穿透，`FindFloor` 沿脚底标架查询可行走支撑面。
+用 `new CapsuleWorld(radius, proxies)` 创建查询世界。`S3Capsule(radius, axisLength)` 以米为单位，姿态原点是上端球心。用 `Eye` 和 `Sole` 在眼部与脚底标架之间转换。`SweepCapsule` 检测两个标架之间的平移与旋转，`ResolveOverlap` 处理起始穿透，`FindFloor` 沿脚底标架查询可行走支撑面。
 
 `CharacterGround.StepUp` 依次检查头顶余量、向前移动的净空和落脚支撑。成功时再应用返回的姿态。空中运动可调用 `S3Gravity.SampleAcceleration(position)`，将指定竖直方向投影到当前位置的切空间，得到以 m/s² 为单位的加速度。
 
