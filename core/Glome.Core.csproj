@@ -5,6 +5,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../addons/glome/Core/**/*.cs" />
+    <!-- The viewport adapters use Godot pixel coordinates. Keep the math assembly engine-free. -->
+    <Compile Include="../addons/glome/Core/**/*.cs"
+             Exclude="../addons/glome/Core/S3ViewportCamera.cs;../addons/glome/Core/S3OverlayProjection.cs" />
   </ItemGroup>
 </Project>

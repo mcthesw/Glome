@@ -15,7 +15,7 @@ public readonly record struct ChartVertex(D4 V, double K, D2 Uv, D4 Normal)
 }
 
 [Flags]
-public enum TraversalFlags { CullBack = 0, CullFront = 1, TwoSided = 2, CullMask = 3, Cutout = 4 }
+public enum TraversalFlags { CullBack = 0, CullFront = 1, TwoSided = 2, CullMask = 3, Cutout = 4, NonSolid = 8 }
 
 public sealed class GeodesicTriangle
 {
@@ -23,8 +23,18 @@ public sealed class GeodesicTriangle
     public readonly D4 Plane, Dual0, Dual1, Dual2;
     public readonly int Material;
     public readonly int Surface;
+    internal int Label { get; set; }
     public readonly TraversalFlags Traversal;
     public readonly SphericalCap Cap;
+
+    // A zero plane has no crossing on any great circle. Keep finite vertex
+    // weights so this slot can also be packed for the compute traversal.
+    internal static readonly GeodesicTriangle Hidden = new();
+    private GeodesicTriangle()
+    {
+        A = B = C = new(D4.Pole, 1, default, default);
+        Traversal = TraversalFlags.NonSolid;
+    }
 
     public GeodesicTriangle(ChartVertex a, ChartVertex b, ChartVertex c, int material, int? surface = null,
                             TraversalFlags traversal = TraversalFlags.TwoSided)
@@ -65,19 +75,45 @@ public sealed class GeodesicTriangle
         Cap = SphericalCap.Around(a.V, b.V, c.V);
     }
 
-    public bool Intersect(ArcRay ray, double lo, double hi, out double angle, out D2 uv)
+    // Keep the authored normal's orientation. Flipping it toward the ray would
+    // turn the opaque rear of the polished face into a second mirror.
+    public ArcRay? Reflect(ArcRay ray, double t)
+    {
+        var strike = ray.At(t);
+        D4 n = A.Normal * (Dual0.Dot(strike) / A.K)
+             + B.Normal * (Dual1.Dot(strike) / B.K)
+             + C.Normal * (Dual2.Dot(strike) / C.K);
+        n = n.Reject(strike);
+        double length = n.Length;
+        if (length <= 1e-15) return null;
+        n /= length;
+        D4 incoming = ray.Tangent(t);
+        // At grazing angles a smooth normal can tilt toward a ray that came
+        // through the back of the triangle. The geometric side stays opaque.
+        D4 front = Plane.Dot(n) < 0 ? -Plane : Plane;
+        double incidence = n.Dot(incoming);
+        return front.Dot(incoming) < 0 && incidence < 0
+            ? new(strike, (incoming - n * (2 * incidence)).Unit()) : null;
+    }
+
+    public bool Intersect(ArcRay ray, double lo, double hi, out double angle, out D2 uv) =>
+        IntersectLocal(ray.P, ray.D, lo, hi, out angle, out uv);
+
+    internal bool IntersectLocal(D4 lp, D4 ld, double lo, double hi, out double angle, out D2 uv)
     {
         // The two antipodal crossings exhaust the intersection, even for an unbounded query.
-        double first = ArcRay.FirstRoot(Plane.Dot(ray.P), Plane.Dot(ray.D), lo);
+        double first = ArcRay.FirstRoot(Plane.Dot(lp), Plane.Dot(ld), lo);
         for (int halfTurn = 0; halfTurn < 2; halfTurn++)
         {
             double t = first + halfTurn * Math.PI;
             if (!double.IsFinite(t) || t > hi) break;
+            var (sin, cos) = Math.SinCos(t);
             var cull = Traversal & TraversalFlags.CullMask;
-            if (cull != TraversalFlags.TwoSided && (Plane.Dot(ray.Tangent(t)) >= 0) == (cull == TraversalFlags.CullBack)) continue;
-            D4 x = ray.At(t);
+            if (cull != TraversalFlags.TwoSided && (Plane.Dot(ld * cos - lp * sin) >= 0) == (cull == TraversalFlags.CullBack)) continue;
+            D4 x = lp * cos + ld * sin;
+            double scale = x.Length;
             double b0 = Dual0.Dot(x), b1 = Dual1.Dot(x), b2 = Dual2.Dot(x);
-            if (Math.Min(b0, Math.Min(b1, b2)) < -1e-10) continue;
+            if (Math.Min(b0, Math.Min(b1, b2)) < -1e-10 * scale) continue;
             double l0 = b0 / A.K, l1 = b1 / B.K, l2 = b2 / C.K;
             uv = (A.Uv * l0 + B.Uv * l1 + C.Uv * l2) * (1 / (l0 + l1 + l2));
             angle = t;

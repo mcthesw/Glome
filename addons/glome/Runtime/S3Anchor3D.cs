@@ -8,6 +8,10 @@ namespace Glome;
 [Tool, GlobalClass]
 public partial class S3Anchor3D : Node3D
 {
+#if TOOLS
+    // Assets authored facing Godot's model front (+Z) can expose that side in the optical overlay.
+    public virtual bool UsesModelFrontForSightline() => false;
+#endif
     public enum PlacementMode { Origin, Antipode, PositiveX, NegativeX, PositiveZ, NegativeZ, SphericalAngles, ArcMetres, PositiveY, NegativeY, ParentChart }
 
     private PlacementMode _placement = PlacementMode.ParentChart;
