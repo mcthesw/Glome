@@ -1,6 +1,7 @@
 #nullable enable
 #if TOOLS
 using System.Collections.Generic;
+using Glome.Core;
 using Godot;
 
 namespace Glome.Editor;
@@ -8,7 +9,10 @@ namespace Glome.Editor;
 internal sealed partial class GlomeEditorSession
 {
     private enum GizmoTool { Select, Move, Rotate, Scale }
-    internal enum OverlayItem { AnchorPins = 0, SelectionBounds = 1, Collision = 2, LightsAndCameras = 3 }
+    private static readonly (S3ProjectionMode Mode, string Label)[] Projections = [
+        (S3ProjectionMode.Perspective, "Perspective"), (S3ProjectionMode.EqualEarth, "Equal Earth"), (S3ProjectionMode.DualEquidistant, "Dual Equidistant"),
+        (S3ProjectionMode.CrossSection, "Cross-Section")];
+    internal enum OverlayItem { AnchorPins = 0, SelectionBounds = 1, Collision = 2, LightsAndCameras = 3, GeodesicGuides, OpticalSightline, Graticule, CameraFrustum, SectionBand, CursorGuides }
 
     private GizmoTool _tool;
     private readonly Dictionary<GizmoTool, Button> _toolButtons = [];
@@ -20,6 +24,7 @@ internal sealed partial class GlomeEditorSession
     {
         var margin = new MarginContainer { ThemeTypeVariation = "MainToolBarMargin" };
         var bar = new HBoxContainer { Name = "Toolbar" };
+        bar.AddThemeConstantOverride("separation", Mathf.RoundToInt(4 * EditorScale));
         panel.AddChild(margin);
         margin.AddChild(bar);
 
@@ -47,7 +52,9 @@ internal sealed partial class GlomeEditorSession
         _overlays = AddMenu(bar, "Overlays", "Choose which guides to show in the viewport");
         AddOverlayItems();
         bar.AddSpacer(false);
+        bar.AddChild(mode);
         bar.AddChild(spaces);
+        AddMapControls();
         FocusAfterMenu(spaces.GetPopup());
         Listen(spaces, OptionButton.SignalName.ItemSelected, Callable.From<long>(index => SelectSpace(spaceNodes[(int)index])));
     }
@@ -99,7 +106,14 @@ internal sealed partial class GlomeEditorSession
         _overlays.AddCheckItem("Selection Bounds", (int)OverlayItem.SelectionBounds);
         _overlays.AddCheckItem("Collision", (int)OverlayItem.Collision);
         _overlays.AddCheckItem("Lights & Cameras", (int)OverlayItem.LightsAndCameras);
-        _overlays.SetItemChecked(_overlays.GetItemIndex((int)OverlayItem.AnchorPins), true);
+        _overlays.AddCheckItem("Graticule & Landmarks",(int)OverlayItem.Graticule);
+        _overlays.AddCheckItem("Camera Frustum",(int)OverlayItem.CameraFrustum);
+        _overlays.AddCheckItem("Section Slice Band",(int)OverlayItem.SectionBand);
+        _overlays.AddCheckItem("Geodesic Guides & Antipode", (int)OverlayItem.GeodesicGuides);
+        _overlays.AddCheckItem("Cursor Antipode & Geodesic", (int)OverlayItem.CursorGuides);
+        _overlays.AddCheckItem("Optical Sightline", (int)OverlayItem.OpticalSightline);
+        foreach (var item in new[] { OverlayItem.AnchorPins, OverlayItem.GeodesicGuides, OverlayItem.CursorGuides, OverlayItem.Graticule, OverlayItem.CameraFrustum, OverlayItem.SectionBand })
+            _overlays.SetItemChecked(_overlays.GetItemIndex((int)item),true);
         Listen(_overlays, PopupMenu.SignalName.IdPressed, Callable.From<long>(id =>
         {
             _overlays.ToggleItemChecked(_overlays.GetItemIndex((int)id));
@@ -113,17 +127,27 @@ internal sealed partial class GlomeEditorSession
     private void AddViewportControls()
     {
         _image.AddChild(_viewportCorner);
-        _viewportCorner.AddChild(mode);
+
         FocusAfterMenu(mode.GetPopup());
         Listen(mode, OptionButton.SignalName.ItemSelected, Callable.From<long>(_ => ViewChanged()));
-        _viewportCorner.AddChild(_hud);
-        var lines = new VBoxContainer { MouseFilter = Control.MouseFilterEnum.Ignore };
-        lines.AddThemeConstantOverride("separation", 0);
-        _hud.AddChild(lines);
-        lines.AddChild(_location);
-        lines.AddChild(_distortion);
-        lines.AddChild(_delta);
-        _hud.Hide();
+        var telemetry = new HBoxContainer { Name = "Telemetry" };
+        panel.AddChild(telemetry);
+        foreach (var label in new[] { _location, _status, _distortion, _delta, _opticalReadout, hover })
+        {
+            telemetry.AddChild(label);
+            label.MaxLinesVisible = 1;
+            label.ClipText = true;
+            label.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+            label.SizeFlagsHorizontal = Control.SizeFlags.ExpandFill;
+        }
+        _location.CustomMinimumSize = new(155*EditorScale,0);
+        _distortion.SizeFlagsStretchRatio = 3;
+        hover.SizeFlagsStretchRatio = 2.5f;
+        hover.HorizontalAlignment = HorizontalAlignment.Right;
+        _opticalReadout.Hide();
+        _status.Hide();
+        Listen(_image, Control.SignalName.Resized, Callable.From(PositionPills));
+        Listen(_image, Control.SignalName.MouseExited, Callable.From(ClearHover));
         _viewportCorner.AddChild(_speedBadge);
         _image.AddChild(_speedTimer);
         Listen(_speedTimer, Timer.SignalName.Timeout, Callable.From(_speedBadge.Hide));
@@ -141,24 +165,15 @@ internal sealed partial class GlomeEditorSession
         foreach (var button in _toolButtons.Values) SetIcon(button);
         SetIcon(_snap);
 
-        // Use the same backdrop and foreground colors as the native 3D viewport menu.
-        var backdrop = theme.GetStylebox("Information3dViewport", "EditorStyles");
-        mode.BeginBulkThemeOverride();
-        foreach (var state in new[] { "normal", "hover", "pressed", "hover_pressed", "focus", "disabled" })
-        {
-            mode.AddThemeStyleboxOverride(state, backdrop);
-            mode.AddThemeStyleboxOverride($"{state}_mirrored", backdrop);
-        }
-        foreach (var state in new[] { "", "_hover", "_focus", "_pressed", "_hover_pressed" })
-            mode.AddThemeColorOverride($"font{state}_color", theme.GetColor($"font_dark_background{state}_color", "Editor"));
-        mode.AddThemeConstantOverride("modulate_arrow", 1);
-        mode.EndBulkThemeOverride();
-        _hud.AddThemeStyleboxOverride("panel", backdrop);
-        _speedBadge.AddThemeStyleboxOverride("normal", backdrop);
-        var foreground = theme.GetColor("font_dark_background_color", "Editor");
-        foreach (var label in new[] { _location, _distortion, _delta, _speedBadge })
-            label.AddThemeColorOverride("font_color", foreground);
-        _viewportCorner.Position = Vector2.One * Mathf.Round(8 * EditorInterface.Singleton.GetEditorScale());
+        _location.GetParent<Control>().CustomMinimumSize = new(0,_location.GetThemeDefaultFont().GetHeight(_location.GetThemeDefaultFontSize()));
+        _speedBadge.AddThemeStyleboxOverride("normal",theme.GetStylebox("Information3dViewport","EditorStyles"));
+        MeasureStrip();
+        PositionPills();
+    }
+
+    private void PositionPills()
+    {
+        _viewportCorner.Position = (_image.Size-ImageSize)/2 + Vector2.One*Mathf.Round(8*EditorScale);
     }
 }
 #endif

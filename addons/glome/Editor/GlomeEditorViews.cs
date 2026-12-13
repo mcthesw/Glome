@@ -16,6 +16,10 @@ namespace Glome.Editor;
 public sealed record GlomeEditorView(S3BakeSnapshot Snapshot, GlomeBuffers Buffers, S3Frame InitialView,
     S3RenderProgram? Program = null, Func<GlomeComputeRenderer, S3Frame, float, int>? PrepareFrame = null)
 {
+    public Func<GlomeComputeRenderer, S3ViewportCamera, float, int>? PrepareCamera { get; init; }
+    public int Prepare(GlomeComputeRenderer renderer, S3ViewportCamera camera, float time) =>
+        PrepareCamera?.Invoke(renderer, camera, time) ?? PrepareFrame?.Invoke(renderer, camera.Basis, time) ?? 0;
+    public Predicate<GeodesicTriangle>? IsMirror { get; init; }
     public IReadOnlyDictionary<ulong, (LightGroup Group, int Slot)>? NativeLightSlots { get; init; }
 }
 
@@ -25,6 +29,7 @@ public interface IGlomeEditorViewProvider
     string DisplayName { get; }
     bool AppliesTo(S3Space3D space);
     Vector2I Resolution(Vector2I panelPixels) => panelPixels;
+    Vector2I Resolution(Vector2I panelPixels, S3ProjectionMode projection) => Resolution(panelPixels);
     CanvasItem.TextureFilterEnum DisplayFilter => CanvasItem.TextureFilterEnum.Linear;
     bool Animated => false;
     bool TryApplyChange(S3Space3D space, GlomeEditorView view, GlomeViewChange change, GlomeComputeRenderer renderer) => false;
@@ -38,7 +43,7 @@ public static class GlomeEditorViews
     internal sealed class Neutral(S3ShadingMode mode) : IGlomeEditorViewProvider
     {
         public string Id => mode.ToString();
-        public string DisplayName => Id;
+        public string DisplayName => mode switch { S3ShadingMode.StandardLit => "Standard Lit", S3ShadingMode.ClayClean => "Clay Clean", _ => Id };
         public bool AppliesTo(S3Space3D space) => true;
         private GlomeBakeOptions Options(S3Space3D space) => new(Visibility: space.BakeVisibilityPolicy,
             IncludeOwners: true, CaptureAuthoringSources: true) { Timings = new(DisplayName) };

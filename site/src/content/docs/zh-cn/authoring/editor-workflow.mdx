@@ -5,7 +5,7 @@ description: "在 S³ 主界面预览曲率、拾取几何、带撤销地移动�
 
 打开包含 `S3Space3D` 的场景，点击 Godot 顶部的 **S³**。场景树与检查器之间的视口会呈现弯曲空间中的实际画面。按 **Q** 切换到选择工具，点击网格，再按 **F** 即可将它移到画面中央。
 
-![Godot S³ 编辑器，曲面预览上方为原生工具栏，视口左上角为着色模式选择器。](/media/editor-s3-mainscreen.webp)
+![Godot S³ 编辑器中的透视视图，工具栏右侧是着色模式选择器。](/media/editor-s3-mainscreen.webp)
 
 ## 工具栏与视图模式
 
@@ -19,7 +19,9 @@ description: "在 S³ 主界面预览曲率、拾取几何、带撤销地移动�
 | **Overlays** | **Anchor Pins** 默认显示锚点。开启 **Selection Bounds** 可查看选中网格的投影包围盒，**Collision** 显示随选中节点移动的碰撞代理，**Lights & Cameras** 可拾取和编辑灯光与相机。 |
 | **Space** | 场景中有多个空间时才出现。菜单列出相对于场景根的路径，收起时显示当前空间的名称。 |
 
-视口左上角的 **ViewMode** 可在 `StandardLit`、`ClayClean`、`Unlit` 间切换，复用同一份烘焙几何。宿主注册的视图也会出现在其支持的空间中。需要手动重烘时，选择 **View → Rebake Preview**。
+工具栏的 **ViewMode** 可在 **Standard Lit**、**Clay Clean**、**Unlit** 间切换，复用同一份烘焙几何。宿主注册的视图也会出现在其支持的空间中。需要手动重烘时，选择 **View → Rebake Preview**。
+
+聚焦视口后按 **1** 切到透视，**2** 看等积地图，**3** 比较两个半球，**4** 检查纵向剖面。按 **Tab** 在透视和上次的地图视图之间切换。双击地图上的地点，可切到当地的透视视图。
 
 ## 导航与放置场景
 

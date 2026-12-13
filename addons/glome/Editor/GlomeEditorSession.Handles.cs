@@ -68,7 +68,7 @@ internal sealed partial class GlomeEditorSession
     private GizmoHandle? HitHandle(S3Frame pivot, Vector2 mouse)
     {
         GizmoHandle? hit = null;
-        float best = 7;
+        float best = 7*EditorScale;
         Handles(pivot, (handle, a, b) =>
         {
             var d = b - a;

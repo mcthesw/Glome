@@ -17,12 +17,12 @@ internal sealed partial class GlomeEditorSession
         Listen(popup, Window.SignalName.AboutToPopup, Callable.From(() =>
         {
             var root = plugin.GetTree().EditedSceneRoot;
-            popup.SetItemDisabled(0, _bake == null || _space == null || (_space != root && _space.Owner != root));
-            for (int i = 1; i <= 3; i++) popup.SetItemDisabled(i, !Editable || selected is not S3Anchor3D);
+            popup.SetItemDisabled(0, !CanEditView || _bake == null || _space == null || (_space != root && _space.Owner != root));
+            for (int i = 1; i <= 3; i++) popup.SetItemDisabled(i, !NodeEditable || selected is not S3Anchor3D);
         }));
         Listen(popup, PopupMenu.SignalName.IdPressed, Callable.From<long>(id =>
         {
-            if (_bake == null || _space == null) return;
+            if ((id == 0 && !CanEditView) || _bake == null || _space == null) return;
             if (id == 0)
             {
                 var ahead = _view.Travel(-_view.Back, System.Math.Min(4.85 / _space.Radius, 0.4 * System.Math.PI));
@@ -31,7 +31,7 @@ internal sealed partial class GlomeEditorSession
                     RelativeSpin = S3ChartMath.Encode(here) };
                 InsertAnchor("New S³ anchor here", _space, node, [node]);
             }
-            else if (Editable && selected is S3Anchor3D anchor)
+            else if (NodeEditable && selected is S3Anchor3D anchor)
             {
                 if (id == 1)
                 {

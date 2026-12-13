@@ -23,7 +23,7 @@ internal sealed partial class GlomeEditorSession : IDisposable
     private readonly VBoxContainer panel = new() { SizeFlagsVertical = Control.SizeFlags.ExpandFill };
     private S3BakeSnapshot? displayedBake;
     private S3Frame submitted;
-    private (S3BakeSnapshot Bake, S3Frame View, Vector2I Size, double Fov)? awaitingPresentation;
+    private (S3BakeSnapshot Bake, S3ViewportCamera Camera, S3Frame Eye, S3Frame Slice, double Width)? awaitingPresentation;
     private bool flying, syncingSelection, disposed;
     private readonly HashSet<Key> _flyKeys = [];
     private bool _flyFast;
@@ -32,7 +32,7 @@ internal sealed partial class GlomeEditorSession : IDisposable
     private S3Frame displayed;
     private TextureRect _image = null!;
 
-    private Label _status = null!;
+    private readonly Label _status = HudLabel(), hover = HudLabel();
 
     private S3Space3D? _space;
     private S3Anchor3D[] _charts = [];
@@ -67,7 +67,7 @@ internal sealed partial class GlomeEditorSession : IDisposable
 
     private void UpdateResolution(double delta)
     {
-        var target = _activeProvider!.Resolution(TargetSize());
+        var target = _activeProvider!.Resolution(TargetSize(), projection);
         if (pendingSize != target) { pendingSize = target; stableSeconds = 0; }
         else stableSeconds += delta;
         if (stableSeconds < 0.1) return;
@@ -80,7 +80,7 @@ internal sealed partial class GlomeEditorSession : IDisposable
     private readonly OptionButton mode = new()
     {
         Name = "ViewMode", AccessibilityName = "View mode", TooltipText = "Viewport shading mode",
-        FitToLongestItem = false, SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin
+        FitToLongestItem = true, SizeFlagsHorizontal = Control.SizeFlags.ShrinkBegin
     };
     private S3Frame _view
     {
@@ -201,8 +201,6 @@ internal sealed partial class GlomeEditorSession : IDisposable
         Listen(panel, Control.SignalName.VisibilityChanged, Callable.From(PanelVisibilityChanged));
         Listen(panel, Control.SignalName.ThemeChanged, Callable.From(RefreshEditorTheme));
         GlomeEditorViews.Changed += RefreshViews;
-        _status = new Label { ClipText = true };
-        panel.AddChild(_status);
         SelectionChanged();
         var history = new Callable(plugin, nameof(plugin.PreviewHistoryChanged));
         Listen(plugin.GetUndoRedo(), EditorUndoRedoManager.SignalName.VersionChanged, history);
@@ -232,6 +230,7 @@ internal sealed partial class GlomeEditorSession : IDisposable
         CancelDrag();
         StopFly();
         _focus = null;
+        if (IsMap) SetProjection(S3ProjectionMode.Perspective);
         SetExact(view);
         if (pivot is { } point) _pivot = point;
         else VirtualPivot();
@@ -240,14 +239,18 @@ internal sealed partial class GlomeEditorSession : IDisposable
         return true;
     }
 
-    public Task<bool> CapturePreviewImage(string outputPath) =>
-        _image.IsVisibleInTree() && displayedBake == _bake && displayedBake is not null && _renderer is { } renderer
-            ? renderer.CaptureFrame(outputPath) : Task.FromResult(false);
+    public Task<bool> CapturePreviewImage(string outputPath)
+    {
+        if (!_image.IsVisibleInTree() || displayedBake != _bake || displayedBake == null || _renderer is not { } renderer)
+            return Task.FromResult(false);
+        return displayedCamera is { Mode: S3ProjectionMode.CrossSection } section
+            ? SectionRulers.Capture(_image,renderer,section,outputPath) : renderer.CaptureFrame(outputPath);
+    }
 
-    public async Task<bool> ReloadPreviewShader(RDShaderSpirV spirv)
+    public async Task<bool> ReloadPreviewShader(RDShaderSpirV spirv, RDShaderSpirV? perspective = null)
     {
         if (_renderer is not { } renderer) return false;
-        await renderer.ReloadShader(spirv);
+        await renderer.ReloadShader(spirv, perspective);
         if (_renderer != renderer) return false;
         dirty = true;
         return true;
@@ -303,6 +306,8 @@ internal sealed partial class GlomeEditorSession : IDisposable
         ReleaseScene();
         CancelDrag();
         _space = space;
+        projection = S3ProjectionMode.EqualEarth;
+        ResetMap();
         if (space != null)
         {
             ShowSelectedSpace(Array.IndexOf(spaceNodes, space));
@@ -310,6 +315,7 @@ internal sealed partial class GlomeEditorSession : IDisposable
         }
         SelectionChanged();
         RefreshViews();
+        SyncMapControls();
         Message(space != null ? "Preparing preview…" : "Open a scene containing an S3Space3D.");
     }
 
@@ -355,6 +361,7 @@ internal sealed partial class GlomeEditorSession : IDisposable
 
     private void QueueBake()
     {
+        if (_space != null) Message("Preparing preview…");
         _needsBake = _space != null;
         _quietTime = 0;
         _bakeCancellation?.Cancel();
@@ -414,8 +421,8 @@ internal sealed partial class GlomeEditorSession : IDisposable
         {
             _image.Texture = null;
             _renderer?.Dispose();
-            outputSize = Provider.Resolution(TargetSize());
-            _renderer = new(data.Buffers, outputSize, data.Program, capture: true);
+            outputSize = Provider.Resolution(TargetSize(), projection);
+            _renderer = new(data.Buffers, outputSize, data.Program, capture: true, enableProjection: true);
             _image.Texture = _renderer.Output;
         }
         _activeProvider = Provider;
@@ -426,6 +433,7 @@ internal sealed partial class GlomeEditorSession : IDisposable
         lens = Math.Clamp(_space!.CurrentCamera()?.Fov ?? (float)GlomeComputeRenderer.VerticalFov, 1, 179);
         RefreshSelectionExtent();
         if (initial) Spawn();
+        SyncMapControls();
         if (pending.Remove(sceneKey, out var saved)) Restore(saved);
         Message("");
     }
@@ -456,6 +464,11 @@ internal sealed partial class GlomeEditorSession : IDisposable
         try
         {
             _time += delta;
+            if (placementJoint.HasValue && _time >= placementCueUntil)
+            {
+                placementJoint = null;
+                overlay.QueueRedraw();
+            }
             var elapsed = delta;
             CheckCsgChanges(delta);
             UpdateBake(delta);
@@ -481,10 +494,11 @@ internal sealed partial class GlomeEditorSession : IDisposable
             dirty = false;
             submitted = view;
             UpdateHud();
-            int pipeline = viewData!.PrepareFrame?.Invoke(_renderer, view, (float)_time) ?? 0;
-            _renderer.Draw(view, _bake.Geometry.Radius, _bake.Geometry.Nodes.Length, (float)_time,
-                pipeline: pipeline, verticalFov: lens);
-            awaitingPresentation = (_bake, view, outputSize, lens);
+            _renderer.ActiveVerticalFov = lens;
+            var camera = Camera(outputSize);
+            int pipeline = viewData!.Prepare(_renderer, camera, (float)_time);
+            _renderer.Draw(camera, _bake.Geometry.Nodes.Length, (float)_time, pipeline: pipeline);
+            awaitingPresentation = (_bake, camera, view, MapView(S3ProjectionMode.CrossSection).Basis.Yaw(-azimuth), thickness);
             _image.QueueRedraw();
         }
         catch (Exception e)
@@ -499,7 +513,11 @@ internal sealed partial class GlomeEditorSession : IDisposable
     {
         if (awaitingPresentation is not { } frame) return;
         awaitingPresentation = null;
-        (displayedBake, displayed, displayedSize, displayedFov) = frame;
+        (displayedBake, displayedCamera, displayed, displayedSlice, displayedWidth) = frame;
+        if (!displayedCamera.IsMap) perspectiveAspect = displayedCamera.Aspect;
+        displayedSize = displayedCamera.Size;
+        PositionPills();
+        displayedFov = displayedCamera.VerticalFov;
         overlay.QueueRedraw();
     }
 
@@ -521,6 +539,12 @@ internal sealed partial class GlomeEditorSession : IDisposable
     {
         if (input is InputEventKey key)
         {
+            if (key.Keycode == Key.Alt && drag is { } active && Editable)
+            {
+                PreviewDrag(active, key.CtrlPressed, key.Pressed);
+                _image.AcceptEvent();
+                return;
+            }
             if (flying && key.Keycode != Key.Escape)
             {
                 var code = key.PhysicalKeycode == Key.None ? key.Keycode : key.PhysicalKeycode;
@@ -532,7 +556,9 @@ internal sealed partial class GlomeEditorSession : IDisposable
             return;
         }
         if (input is InputEventMouseButton { Pressed: true }) _focus = null;
-        if (DragInput(input)) return;
+        if (input is InputEventMouseMotion pointer) UpdateHover(pointer.Position);
+        if (IsMap) { MapInput(input); return; }
+        if (displayedCamera?.IsMap != false || DragInput(input)) return;
         if (input is InputEventMouseMotion motion && _bake != null)
         {
             if (flying)
@@ -573,17 +599,20 @@ internal sealed partial class GlomeEditorSession : IDisposable
             return;
         }
         if (button.ButtonIndex != MouseButton.Left) return;
-        Pick(button.Position);
+        Pick(button.Position,button.ShiftPressed);
         _image.AcceptEvent();
     }
     private void Message(string message)
     {
-        _status.Text = message;
+        _status.Text = message.ReplaceLineEndings(" ");
+        _status.TooltipText = message;
         _status.Visible = message.Length != 0;
     }
 
     private void ReleaseScene()
     {
+        socketTargets = [];
+        placementJoint = null;
         CancelDrag();
         _actionChanges.Clear();
         _bakeCancellation?.Cancel();
@@ -603,6 +632,9 @@ internal sealed partial class GlomeEditorSession : IDisposable
         _renderer = null;
         _bake = null;
         displayedBake = null;
+        displayedCamera = null;
+        SyncMapControls();
+        ClearSightline();
         viewData = null;
         awaitingPresentation = null;
         _charts = [];
@@ -610,9 +642,10 @@ internal sealed partial class GlomeEditorSession : IDisposable
         _pins = [];
         _devices = [];
         _bounds = null;
-        selected = null;
+        selected = pairEnd = null;
         _focus = null;
-        _hud.Visible = false;
+        _location.Text = _distortion.Text = "";
+        ClearHover();
         _speedBadge.Hide();
         _speedTimer.Stop();
         overlay.QueueRedraw();

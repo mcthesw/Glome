@@ -5,7 +5,7 @@ description: "Use the S³ main screen to preview curvature, pick geometry, move 
 
 Open a scene containing an `S3Space3D` and click **S³** at the top of Godot. The viewport shows the curved scene between the Scene tree and Inspector. Click a mesh with **Select** (**Q**) and press **F** to frame it.
 
-![Godot S³ editor with a native toolbar above the curved scene and a shading selector in the viewport.](/media/editor-s3-mainscreen.webp)
+![Perspective in the Godot S³ editor with the shading selector on the toolbar.](/media/editor-s3-mainscreen.webp)
 
 ## Toolbar and view modes
 
@@ -19,7 +19,9 @@ Open a scene containing an `S3Space3D` and click **S³** at the top of Godot. Th
 | **Overlays** | **Anchor Pins** starts enabled. Turn on **Selection Bounds** for projected mesh bounds, **Collision** for the selection’s collision proxies, or **Lights & Cameras** to pick and edit lights and cameras. |
 | **Space** | Appears when the edited scene contains multiple spaces. The menu shows scene-relative paths and the closed selector shows the active space’s name. |
 
-The **ViewMode** selector sits in the upper-left corner of the viewport. Switch between `StandardLit`, `ClayClean`, and `Unlit` on the same baked geometry. Host-provided views appear here for the spaces they support. Use **View → Rebake Preview** to request a new bake.
+Use **ViewMode** on the toolbar to switch between **Standard Lit**, **Clay Clean** and **Unlit** on the same baked geometry. Host-provided views appear here for the spaces they support. Use **View → Rebake Preview** to request a new bake.
+
+Focus the viewport. Press **1** for Perspective, **2** for the Equal Earth map, **3** for dual hemispheres or **4** for a vertical section. **Tab** switches between Perspective and the last map. Double-click a point on a map to visit it in Perspective.
 
 ## Navigate and place scenes
 

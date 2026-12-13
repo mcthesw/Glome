@@ -86,6 +86,27 @@ internal static class GlomeScenePlacement
         return new(space, wrapper, [wrapper, root]);
     }
 
+    internal static D4? Snap(GlomeInsertion insertion, double radius, GlomeSocketSnap.Socket[] targets, bool bypass)
+    {
+        var root = insertion.Root;
+        var (chart, parent) = GlomeChart.ParentPose(insertion.Parent, radius);
+        var pose = parent * root.Transform;
+        if (root is S3Anchor3D anchor)
+        {
+            if (anchor.ChartPlacement != S3Anchor3D.PlacementMode.ParentChart)
+                (chart, pose) = anchor.ChartPose(radius);
+            if (GlomeSocketSnap.Find(root, chart, pose, radius, targets, bypass) is not { } joint) return null;
+            var rotated = S3ChartMath.Compose(GlomeAuthoring.Between(joint.From, joint.To), chart);
+            var baseChart = anchor.ChartPlacement == S3Anchor3D.PlacementMode.ParentChart ? chart : anchor.BasePose(radius).Frame;
+            anchor.RelativeSpin = S3ChartMath.Encode(S3ChartMath.Compose(S3ChartMath.Transpose(baseChart), rotated));
+            return joint.To.P;
+        }
+        if (GlomeSocketSnap.Find(root, chart, pose, radius, targets, bypass) is not { } match ||
+            !GlomeSocketSnap.TryPose(chart, pose, match, radius, out var snapped)) return null;
+        root.Transform = parent.AffineInverse() * snapped;
+        return match.To.P;
+    }
+
     internal static GlomeInsertion Duplicate(Node3D original, Node editedScene)
     {
         // UseInstantiation preserves the PackedScene link; remap only local scene ownership.

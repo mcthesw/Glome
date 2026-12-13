@@ -16,14 +16,24 @@ internal sealed partial class GlomeEditorSession
     private readonly System.Collections.Generic.Dictionary<string, Dict> pending = new();
     private int chosen = -1;
 
+    private static double[] FrameColumns(S3Frame frame) =>
+        new[] { frame.Right, frame.Up, frame.Back, frame.P }.SelectMany(a => new[] { a.X, a.Y, a.Z, a.W }).ToArray();
+
+    private static S3Frame ReadFrame(double[] a)
+    {
+        D4 Axis(int i) => new(a[i], a[i+1], a[i+2], a[i+3]);
+        return new(Axis(0), Axis(4), Axis(8), Axis(12));
+    }
+
     private Dict CameraState()
     {
-        D4[] axes = [_horizon.Right, _horizon.Up, _horizon.Back, _horizon.P];
-        return new Dict {
-            ["horizon"] = axes.SelectMany(a => new[] { a.X, a.Y, a.Z, a.W }).ToArray(),
+        var state = new Dict {
+            ["horizon"] = FrameColumns(_horizon),
             ["view"] = Provider.Id, ["pitch"] = _pitch, ["pivot"] = new[] { _pivot.X, _pivot.Y, _pivot.Z, _pivot.W },
             ["pivotDist"] = _pivotDist
         };
+        SaveProjection(state);
+        return state;
     }
 
     private void SetCamera(Dict camera)
@@ -33,12 +43,12 @@ internal sealed partial class GlomeEditorSession
         var h = camera["horizon"].AsFloat64Array();
         var c = camera["pivot"].AsFloat64Array();
         if (h.Length != 16 || c.Length != 4) return;
-        D4 Axis(int i) => new(h[i], h[i+1], h[i+2], h[i+3]);
-        _horizon = new(Axis(0), Axis(4), Axis(8), Axis(12));
+        _horizon = ReadFrame(h);
         polar = Math.Abs(_horizon.P.Y) > .992;
         _pitch = camera["pitch"].AsDouble();
         _pivot = new(c[0], c[1], c[2], c[3]);
         _pivotDist = camera["pivotDist"].AsDouble();
+        RestoreProjection(camera);
     }
 
     public Dict State()
@@ -46,8 +56,12 @@ internal sealed partial class GlomeEditorSession
         if (pending.TryGetValue(sceneKey, out var buffered)) return buffered;
         if (_bake == null) return new();
         var state = CameraState();
-        state["version"] = 2;
+        state["version"] = 4;
         state["scene"] = sceneKey;
+        int overlays = 0;
+        foreach (var item in Enum.GetValues<OverlayItem>())
+            if (Shows(item)) overlays |= 1 << (int)item;
+        state["overlays"] = overlays;
         state["speed"] = speed;
         state["bookmarks"] = marks.Duplicate(true);
         return state;
@@ -55,7 +69,7 @@ internal sealed partial class GlomeEditorSession
 
     public void QueueState(Dict state)
     {
-        if (!state.ContainsKey("version") || state["version"].AsInt32() is not (1 or 2)) return;
+        if (!state.ContainsKey("version") || state["version"].AsInt32() is not (1 or 2 or 3 or 4)) return;
         string key = state["scene"].AsString();
         if (sceneKey == key && _bake != null) Restore(state);
         else pending[key] = state.Duplicate(true);
@@ -64,6 +78,19 @@ internal sealed partial class GlomeEditorSession
     private void Restore(Dict state)
     {
         SetCamera(state);
+        if (state.TryGetValue("overlays",out var mask))
+        {
+            int version = state["version"].AsInt32();
+            foreach (var item in Enum.GetValues<OverlayItem>())
+            {
+                bool enabled = item == OverlayItem.CursorGuides && version < 4
+                    ? true
+                    : (mask.AsInt32() & (1 << (int)item)) != 0;
+                _overlays.SetItemChecked(_overlays.GetItemIndex((int)item), enabled);
+            }
+            RefreshBounds();
+            overlay.QueueRedraw();
+        }
         SetSpeed(state["speed"].AsDouble());
         if (state.TryGetValue("mode", out var legacy))
         {

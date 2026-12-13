@@ -13,8 +13,8 @@ internal sealed partial class GlomeEditorSession
 
     private void Line(D4 a, D4 b, Color color, float width = 1)
     {
-        if (Project(a, out var start) && Project(b, out var end) && start != end)
-            overlay.DrawLine(start, end, color, width, true);
+        var tangent = b.Reject(a);
+        if (tangent.Length > 1e-12) DrawArc(new(a,tangent.Unit()),a.AngleTo(b),color,width,false);
     }
 
     private D4 FrustumPoint(S3Frame p, int x, int y, float fov)
@@ -70,11 +70,11 @@ internal sealed partial class GlomeEditorSession
         }
     }
 
-    private bool PickDevice(Vector2 mouse)
+    private bool PickDevice(Vector2 mouse,bool extend)
     {
         if (!Shows(OverlayItem.LightsAndCameras) || displayedBake == null) return false;
         Node3D? nearest = null;
-        float best = 8;
+        float best = 8*EditorScale;
         double arc = Math.PI;
         foreach (var node in _devices)
         {
@@ -87,9 +87,8 @@ internal sealed partial class GlomeEditorSession
             (nearest, best, arc) = (node, pixels, distance);
         }
         if (nearest == null) return false;
-        SelectPicked(nearest);
-        _pivot = Pivot(nearest).P;
-        UpdateDistance();
+        SelectPicked(nearest,extend);
+        if (!IsMap) { _pivot = Pivot(nearest).P; UpdateDistance(); }
         return true;
     }
 
@@ -130,7 +129,7 @@ internal sealed partial class GlomeEditorSession
             Line(Point(x,-1,z), a, color);
             Line(a, Point(nextX,1,nextZ), proxy.Walkable ? Colors.LimeGreen : color, proxy.Walkable ? 2 : 1);
         }
-        if (proxy.Walkable && visible && Math.Abs((top[1]-top[0]).Cross(top[3]-top[0])) > 1)
+        if (proxy.Walkable && displayedCamera?.IsMap == false && visible && Math.Abs((top[1]-top[0]).Cross(top[3]-top[0])) > 1)
             overlay.DrawColoredPolygon(top, new Color(Colors.LimeGreen, .28f));
     }
 }

@@ -162,7 +162,7 @@ public partial class SwatchPlugin : EditorPlugin
 #endif
 ```
 
-在视口左上角的 **ViewMode** 中选择 **Material Swatch**。示例采集源网格，供拾取和拖动线框使用。上传的灯表同时提供槽位映射，编辑现有原生灯光时可直接更新它对应的 GPU 记录。提供器无法处理的编辑会回退到 `Bake`。
+在工具栏的 **ViewMode** 中选择 **Material Swatch**。示例采集源网格，供拾取和拖动线框使用。上传的灯表同时提供槽位映射，编辑现有原生灯光时可直接更新它对应的 GPU 记录。提供器无法处理的编辑会回退到 `Bake`。
 
 有专属环境设置的提供器还可处理 `change.IsEnvironment(space, view.Snapshot)`。先确认 `change.Revision == view.Snapshot.Revision` 且 `space.LastBake == view.Snapshot`，再使用快照的地面材质索引更新环境 uniform。三种内置模式通过这条路径保持预览的着色模式覆盖。
 

@@ -52,7 +52,7 @@ func choose_view(title: String) -> Image:
 	return null
 
 func preview_frame() -> Image:
-	# Sample the rendered viewport below the mode pill and selection readout.
+	# Sample the rendered viewport below the selection readout.
 	var image := get_viewport().get_texture().get_image()
 	var to_pixels := preview.get_viewport().get_final_transform() * preview.get_global_transform_with_canvas()
 	var region := Rect2(Vector2(0, preview.size.y * 0.25), preview.size * Vector2(1, 0.75))
@@ -87,18 +87,20 @@ func run() -> void:
 	await settle()
 	mode = main_screen.find_child("ViewMode", true, false)
 	preview = main_screen.find_child("Preview", true, false)
-	if not check(mode != null and preview != null and preview.is_ancestor_of(mode), "ViewMode in viewport corner"): return
+	if not check(mode != null and preview != null and mode.get_parent().name == "Toolbar", "ViewMode in toolbar"): return
+	tool_key(KEY_1)
+	await settle()
 	var target := EditorInterface.get_edited_scene_root()
 	await check_toolbar(target)
 	if failed: return
-	var lit := await choose_view("StandardLit")
+	var lit := await choose_view("Standard Lit")
 	if failed: return
 	var revision: int = target.BakeRevision
 	var texture := preview.texture
-	var clay := await choose_view("ClayClean")
+	var clay := await choose_view("Clay Clean")
 	if not check(differs(lit, clay), "standard and clay frames are indistinguishable"): return
 	var unlit := await choose_view("Unlit")
-	var relit := await choose_view("StandardLit")
+	var relit := await choose_view("Standard Lit")
 	if not check(differs(unlit, relit), "unlit and standard frames are indistinguishable"): return
 	if not check(target.BakeRevision == revision and preview.texture == texture, "neutral modes rebuilt the preview"): return
 	bridge = load("res://EditorChecks.cs").new()
@@ -156,7 +158,7 @@ func check_toolbar(space: Node) -> void:
 	var bar: HBoxContainer = main_screen.find_child("Toolbar", true, false)
 	if not check(bar != null, "native toolbar"): return
 	var buttons := bar.get_children().filter(func(n): return n is Button and n.visible)
-	var names := ["ToolSelect", "ToolMove", "ToolRotate", "ToolScale", "Snap", "Anchor", "View", "Overlays"]
+	var names := ["ToolSelect", "ToolMove", "ToolRotate", "ToolScale", "Snap", "Anchor", "View", "Overlays", "ViewMode"]
 	if not check(buttons.map(func(n): return str(n.name)) == names, "single-space toolbar order"): return
 	for button: Button in buttons.slice(0, 5):
 		var theme := EditorInterface.get_editor_theme()
@@ -332,7 +334,7 @@ func check_bookmarks() -> void:
 	dialog.confirmed.emit()
 	dialog.hide()
 	if not check(bridge.BookmarkHasId(), "bookmark stores stable provider ID"): return
-	await choose_view("ClayClean")
+	await choose_view("Clay Clean")
 	view.get_popup().about_to_popup.emit()
 	press_item(menu, "View 1")
 	await settle()
@@ -341,10 +343,10 @@ func check_bookmarks() -> void:
 	view.get_popup().about_to_popup.emit()
 	press_item(menu, "View 1")
 	await settle()
-	if not check(mode.get_item_text(mode.selected) == "StandardLit", "missing provider fallback"): return
+	if not check(mode.get_item_text(mode.selected) == "Standard Lit", "missing provider fallback"): return
 	bridge.RestoreLegacy(1)
 	await settle()
-	if not check(mode.get_item_text(mode.selected) == "ClayClean", "legacy mode without extension"): return
+	if not check(mode.get_item_text(mode.selected) == "Clay Clean", "legacy mode without extension"): return
 	bridge.RestoreState()
 	await settle()
 	print("Editor bookmarks: stable provider ID, unregister/reload, missing provider and legacy index passed.")
@@ -370,7 +372,10 @@ func check_authored(space: Node) -> void:
 	add_child(probe)
 	await check_bookmarks()
 	if failed: return
-	await choose_view("StandardLit")
+	tool_key(KEY_1)
+	press_item(main_screen.find_child("View", true, false).get_popup(), "Reset View")
+	await settle()
+	await choose_view("Standard Lit")
 	if failed: return
 	await check_lighting(space)
 	if failed: return

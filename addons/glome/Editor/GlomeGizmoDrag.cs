@@ -37,6 +37,28 @@ internal sealed class GlomeGizmoDrag
         InitialScalar = Scalar = node switch { OmniLight3D omni => omni.OmniRange, S3Camera3D camera => camera.Fov, _ => 0 };
     }
 
+    internal D4? Joint;
+    internal void SnapSockets(double radius, GlomeSocketSnap.Socket[] targets, bool bypass)
+    {
+        Joint = null;
+        var chart = Spin is { } spin ? S3ChartMath.Compose(spin, Chart) : Chart;
+        if (GlomeSocketSnap.Find(Node, chart, ChartPose, radius, targets, bypass) is not { } match) return;
+        if (Node is S3Anchor3D)
+        {
+            var correction = GlomeAuthoring.Between(match.From, match.To);
+            Spin = S3ChartMath.Compose(correction, Spin ?? S3Frame.Identity);
+            PreviewPivot = S3ChartMath.Compose(correction, PreviewPivot);
+        }
+        else
+        {
+            if (!GlomeSocketSnap.TryPose(Chart, ChartPose, match, radius, out var pose)) return;
+            ChartPose = pose;
+            Local = Parent.AffineInverse() * pose;
+            PreviewPivot = ChartCamera.FromTangent(Chart, pose, radius);
+        }
+        Joint = match.To.P;
+    }
+
     internal bool IsPlane => Handle is GizmoHandle.Ground or GizmoHandle.XY or GizmoHandle.YZ;
 
     internal void Preview(double radius, bool scale, bool snap, out double arc, out double angle)

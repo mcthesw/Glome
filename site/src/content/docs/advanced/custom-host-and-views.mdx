@@ -162,7 +162,7 @@ public partial class SwatchPlugin : EditorPlugin
 #endif
 ```
 
-Select **Material Swatch** in the viewport’s **ViewMode** selector. The example captures source meshes for picking and the drag wireframe. The uploaded light table supplies the slot map, so editing an existing native light can update its GPU record directly. Unsupported edits fall back to `Bake`.
+Select **Material Swatch** in the **ViewMode** selector on the toolbar. The example captures source meshes for picking and the drag wireframe. The uploaded light table supplies the slot map, so editing an existing native light can update its GPU record directly. Unsupported edits fall back to `Bake`.
 
 A provider with its own environment settings can also handle `change.IsEnvironment(space, view.Snapshot)`. First verify that `change.Revision == view.Snapshot.Revision` and `space.LastBake == view.Snapshot`, then update the environment uniform using the snapshot’s ground-material index. The three built-in modes use this path to preserve their preview shading override.
 

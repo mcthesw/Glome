@@ -10,62 +10,130 @@ namespace Glome.Editor;
 
 internal sealed partial class GlomeEditorSession
 {
-    private bool DisplayRay(Vector2 position, out ArcRay ray)
+    private bool DisplayRay(Vector2 position, out ArcRay ray) => PickRay(position, out ray, out _, out _);
+
+    private bool PickRay(Vector2 position, out ArcRay ray, out double lo, out double hi)
     {
         ray = default;
+        lo = hi = 0;
         var size = ImageSize;
-        if (displayedBake == null || size.X <= 0 || size.Y <= 0) return false;
+        if (displayedCamera == null || size.X <= 0 || size.Y <= 0) return false;
         var uv = (position - (_image.Size-size)/2)/size;
-        if (uv.X < 0 || uv.X >= 1 || uv.Y < 0 || uv.Y >= 1) return false;
-        double x = (2*(Math.Floor(uv.X*displayedSize.X)+.5)/displayedSize.X-1)*TanHalfFov*displayedSize.Aspect();
-        double y = (1-2*(Math.Floor(uv.Y*displayedSize.Y)+.5)/displayedSize.Y)*TanHalfFov;
-        ray = new(displayed.P, displayed.Local(x,y,-1).Unit());
-        return true;
+        var sample = new D2((Math.Floor(uv.X*displayedSize.X)+.5)/displayedSize.X,
+            (Math.Floor(uv.Y*displayedSize.Y)+.5)/displayedSize.Y);
+        var hit = displayedCamera.ScreenToRay(sample);
+        (ray, lo, hi) = (hit.Ray, hit.TMin, hit.TMax);
+        return hit.Valid;
     }
 
-    private void SelectPicked(Node? source)
+    private void SelectPicked(Node? source,bool extend = false)
     {
         var target = GlomeNodeEditing.EditableTarget(source, plugin.GetTree().EditedSceneRoot);
         var selection = EditorInterface.Singleton.GetSelection();
         syncingSelection = true;
         try
         {
-            selection.Clear();
+            if (!extend) selection.Clear();
             if (target != null && GlomeChart.SpaceOf(target) == _space)
             {
-                selection.AddNode(target);
-                EditorInterface.Singleton.InspectObject(target);
+                if (!selection.GetSelectedNodes().Contains(target)) selection.AddNode(target);
+                if (!extend) EditorInterface.Singleton.InspectObject(target);
             }
         }
         finally { syncingSelection = false; }
         SelectionChanged();
     }
 
-    private void Pick(Vector2 position)
+    private void Pick(Vector2 position,bool extend)
     {
-        if (PickDevice(position) || PickAnchorPin(position) || !DisplayRay(position, out var ray)) return;
+        if (PickDevice(position,extend) || PickAnchorPin(position,extend)) return;
+        if (!PickRay(position, out var ray, out var lo, out var hi)) return;
         var snapshot = displayedBake!;
-        var hit = snapshot.Geometry.Trace(ray);
-        if (hit.Kind != HitKind.Miss) _pivot = ray.At(hit.T);
-        else VirtualPivot();
-        UpdateDistance();
+        var hit = displayedCamera!.VisibleSurface(snapshot.Geometry,ray,lo,hi);
+        if (!IsMap)
+        {
+            if (hit.Kind != HitKind.Miss) _pivot = ray.At(hit.T);
+            else VirtualPivot();
+            UpdateDistance();
+        }
         Node? source = null;
         if (hit.Kind == HitKind.Triangle)
             source = snapshot.AuthoringSources is { } sources
                 ? sources.SourceForTriangle(hit.Triangle) : snapshot.TriangleOwners?[hit.Triangle];
-        SelectPicked(source);
+        SelectPicked(source,extend);
+    }
+
+    private bool CursorPoint(Vector2 position,out D4 point,out bool surface)
+    {
+        point = default;
+        surface = false;
+        if (displayedBake == null || !PickRay(position,out var ray,out var lo,out var hi)) return false;
+        var hit = displayedCamera!.VisibleSurface(displayedBake.Geometry,ray,lo,hi);
+        surface = hit.Kind != HitKind.Miss;
+        if (!surface && !displayedCamera.IsMap) return false;
+        point = ray.At(surface ? hit.T : displayedCamera.Mode == S3ProjectionMode.CrossSection ? hi/2 : 0);
+        return true;
+    }
+
+    private void TeleportAt(Vector2 position)
+    {
+        if (!CursorPoint(position,out var point,out _)) return;
+        var from = _horizon;
+        var axis = point.Reject(from.P);
+        var frame = from.Travel(axis.Length > 1e-12 ? axis.Unit() : from.Right,from.P.AngleTo(point));
+        SetView(GlomeAuthoring.Focus(GlomeAuthoring.Level(frame),_space!.Radius,0,lens),point);
+    }
+
+    private D4? hoverPoint;
+
+    private void ClearHover()
+    {
+        hover.Text = "";
+        hover.TooltipText = "";
+        if (!hoverPoint.HasValue) return;
+        hoverPoint = null;
+        overlay.QueueRedraw();
+    }
+
+    private void UpdateHover(Vector2 position)
+    {
+        if (flying || drag != null || _spanDrag != null ||
+            !CursorPoint(position, out var point, out bool hit) || displayedCamera == null)
+        {
+            ClearHover();
+            return;
+        }
+        hoverPoint = point;
+        var cam = displayedCamera!;
+        double r = cam.Radius;
+        var basis = cam.RayBasis;
+        string layer = hit ? "Surface hit" : cam.Mode == S3ProjectionMode.CrossSection ? "Section midplane" : "Cut shell";
+        if (cam.Mode == S3ProjectionMode.CrossSection)
+        {
+            var projected = point.Reject(basis.Right).Unit();
+            double station = Math.PI + Math.Atan2(projected.Dot(basis.Back),projected.Dot(basis.P));
+            hover.Text = $"s {station*r:0.0} m / h {Math.Asin(Math.Clamp(projected.Y,-1,1))*r:0.0} m | {layer}";
+        }
+        else
+        {
+            var q = point.Reject(D4.Up);
+            double lon = Math.Atan2(q.X,q.W), lat = Math.Atan2(q.Z,Math.Sqrt(q.X*q.X+q.W*q.W));
+            hover.Text = $"lon {double.RadiansToDegrees(lon):0.#}° / lat {double.RadiansToDegrees(lat):0.#}° | d(O) {r*point.AngleTo(D4.Pole):0.#} / d(-O) {r*point.AngleTo(-D4.Pole):0.#} m | {layer}";
+        }
+        hover.TooltipText = hover.Text;
+        if (Shows(OverlayItem.CursorGuides)) overlay.QueueRedraw();
     }
 
     private bool CanPlace(Vector2 position, string[] paths)
     {
         var root = plugin.GetTree().EditedSceneRoot;
-        return _space != null && root != null && (_space == root || GlomeNodeEditing.EditableTarget(_space, root) == _space) &&
+        return CanEditView && _space != null && root != null && (_space == root || GlomeNodeEditing.EditableTarget(_space, root) == _space) &&
             displayedBake == _bake && DisplayRay(position, out _) && !paths.Contains(root.SceneFilePath);
     }
 
     private void Place(Vector2 position, string[] paths)
     {
-        if (!DisplayRay(position, out var ray)) return;
+        if (!CanEditView || !DisplayRay(position, out var ray)) return;
         var scene = plugin.GetTree().EditedSceneRoot;
         var target = GlomeScenePlacement.Surface(ray, displayedBake!.Geometry.Trace(ray), displayedBake, displayed);
         var chart = GlomeAuthoring.AnchorOf(Selected);
@@ -80,6 +148,11 @@ internal sealed partial class GlomeEditorSession
                 foreach (var item in insertions) item.Root.Free();
                 Message("Place a 3D scene inside the selected chart's forward hemisphere, or clear the selection.");
                 return;
+            }
+            if (GlomeScenePlacement.Snap(insertion, _space!.Radius, socketTargets, Input.IsKeyPressed(Key.Alt)) is { } joint)
+            {
+                placementJoint = joint;
+                placementCueUntil = _time + 1;
             }
             insertions.Add(insertion);
         }

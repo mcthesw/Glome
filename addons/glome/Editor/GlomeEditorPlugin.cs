@@ -60,8 +60,8 @@ public partial class GlomeEditorPlugin : EditorPlugin, ISerializationListener
     public bool RequestRebake() => session?.RequestBake() == true;
     public Task<bool> CapturePreviewImage(string outputPath) =>
         session?.CapturePreviewImage(outputPath) ?? Task.FromResult(false);
-    public Task<bool> ReloadPreviewShader(RDShaderSpirV spirv) =>
-        session?.ReloadPreviewShader(spirv) ?? Task.FromResult(false);
+    public Task<bool> ReloadPreviewShader(RDShaderSpirV spirv, RDShaderSpirV? perspective = null) =>
+        session?.ReloadPreviewShader(spirv, perspective) ?? Task.FromResult(false);
     internal void PreviewSelectionChanged() => session?.SelectionChanged();
     internal void PreviewStopFly() => session?.StopFly();
     internal void PreviewFramePresented() => session?.FramePresented();
@@ -75,6 +75,10 @@ public partial class GlomeEditorPlugin : EditorPlugin, ISerializationListener
     {
         session?.Process(delta);
         bridge?.Process(delta, BridgeDirectory);
+    }
+    public override void _Input(InputEvent input)
+    {
+        if (session?.DockShortcut(input) == true) GetViewport().SetInputAsHandled();
     }
     public override void _Notification(int what)
     {

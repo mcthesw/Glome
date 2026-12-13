@@ -1,6 +1,7 @@
 #nullable enable
 #if TOOLS
 using System;
+using System.Linq;
 using Godot;
 using Glome.Core;
 
@@ -10,12 +11,18 @@ internal sealed partial class GlomeEditorSession
 {
     private readonly Control overlay = new() { MouseFilter = Control.MouseFilterEnum.Ignore };
     private GlomeGizmoDrag? drag;
+    private GlomeSocketSnap.Socket[] socketTargets = [];
+    private D4? placementJoint;
+    private double placementCueUntil;
     private Node3D? selected;
+    private Node3D? pairEnd;
     internal void SelectionChanged()
     {
         if (syncingSelection) return;
         dirty = true;
-        selected = Selected;
+        var nodes = SelectedNodes();
+        selected = nodes.Length == 2 && nodes.Contains(selected!) ? selected : nodes.FirstOrDefault();
+        pairEnd = nodes.Length == 2 ? nodes.First(n => n != selected) : null;
         _focus = null;
         CancelDrag();
         RefreshSelectionExtent();
@@ -33,7 +40,8 @@ internal sealed partial class GlomeEditorSession
     }
 
     private S3Frame Pivot(Node3D node) => GlomeAuthoring.Pivot(node, _space!.Radius);
-    private bool Editable => displayedBake != null && displayedBake == _bake && GodotObject.IsInstanceValid(selected) &&
+    private bool Editable => CanEditView && NodeEditable;
+    private bool NodeEditable => displayedBake != null && displayedBake == _bake && GodotObject.IsInstanceValid(selected) &&
         selected!.IsInsideTree() && GlomeNodeEditing.EditableTarget(selected, plugin.GetTree().EditedSceneRoot) == selected &&
         GlomeNodeEditing.Invertible(GlomeNodeEditing.Pose(selected, _space!.Radius).Pose.Basis);
     private bool Antipodal => Editable && displayed.P.AngleTo(Pivot(selected!).P) > Math.PI - .02;
@@ -42,21 +50,41 @@ internal sealed partial class GlomeEditorSession
     private bool Project(D4 point, out Vector2 screen)
     {
         screen = default;
-        double depth = -point.Dot(displayed.Back);
-        if (depth <= 1e-8) return false;
+        if (displayedCamera == null) return false;
+        var projected = displayedCamera.Project(point,true);
+        if (!projected.Visible) return false;
         var size = ImageSize;
-        screen = _image.Size / 2 + new Vector2((float)point.Dot(displayed.Right), -(float)point.Dot(displayed.Up))
-            * (float)(size.Y / (2 * depth * TanHalfFov));
-        return new Rect2((_image.Size - size) / 2, size).HasPoint(screen);
+        screen = (_image.Size-size)/2 + size*new Vector2((float)projected.Uv.X,(float)projected.Uv.Y);
+        return true;
     }
 
     private void DrawOverlay()
     {
+        if (displayedCamera == null || displayedBake != _bake) return;
+        if (displayedCamera.IsMap) DrawMapOverlay();
+        DrawLandmarks();
         DrawPins();
         DrawDevices();
-        if (_bake == null || !GodotObject.IsInstanceValid(selected)) return;
+        DrawCursorGuides();
+        if ((drag?.Joint ?? placementJoint) is { } joint && Project(joint, out var screen))
+        {
+            overlay.DrawArc(screen, 5 * EditorScale, 0, Mathf.Tau, 24, Colors.Black, 3 * EditorScale, true);
+            overlay.DrawArc(screen, 5 * EditorScale, 0, Mathf.Tau, 24, Colors.Aquamarine, EditorScale, true);
+        }
+        if (_bake == null || !GodotObject.IsInstanceValid(selected)) { ClearSightline(); return; }
         DrawCollision();
         var pivot = drag?.PreviewPivot ?? Pivot(selected!);
+        DrawAuthoringGuides(pivot);
+        if (Project(pivot.P,out var marker))
+        {
+            overlay.DrawArc(marker,7*EditorScale,0,Mathf.Tau,32,Colors.Black,4*EditorScale,true);
+            if (AboveCut(pivot.P))
+            {
+                for (int i=0;i<6;i++)
+                    overlay.DrawArc(marker,7*EditorScale,i*Mathf.Tau/6,(i+.7f)*Mathf.Tau/6,6,Colors.Gold,2*EditorScale,true);
+            }
+            else overlay.DrawArc(marker,7*EditorScale,0,Mathf.Tau,32,Colors.Gold,2*EditorScale,true);
+        }
         if ((drag?.Wire ?? _bounds) is { } wire)
         {
             var pose = drag?.ChartPose ?? GlomeNodeEditing.Pose(selected!, _space!.Radius).Pose;
@@ -113,9 +141,7 @@ internal sealed partial class GlomeEditorSession
             g.Radians += pixels.X * .01 * precision;
         }
         g.Last = mouse.Position;
-        g.Preview(_space!.Radius, _tool == GizmoTool.Scale, mouse.CtrlPressed || _snap.ButtonPressed, out _arcDelta, out _angleDelta);
-        UpdateHud();
-        overlay.QueueRedraw();
+        PreviewDrag(g, mouse.CtrlPressed, mouse.AltPressed);
         if (mouse is InputEventMouseButton { Pressed: false, ButtonIndex: MouseButton.Left })
         {
             CancelDrag();
@@ -125,6 +151,16 @@ internal sealed partial class GlomeEditorSession
             else if (g.Local != g.Initial) CommitProperty(g.Node, "transform", g.Local, g.Initial);
         }
         return true;
+    }
+
+    private void PreviewDrag(GlomeGizmoDrag g, bool control, bool alt)
+    {
+        g.Preview(_space!.Radius, _tool == GizmoTool.Scale, control || _snap.ButtonPressed, out _arcDelta, out _angleDelta);
+        if (_tool == GizmoTool.Move && g.Handle is GizmoHandle.X or GizmoHandle.Y or GizmoHandle.Z
+            or GizmoHandle.Ground or GizmoHandle.XY or GizmoHandle.YZ)
+            g.SnapSockets(_space.Radius, socketTargets, alt);
+        UpdateHud();
+        overlay.QueueRedraw();
     }
 
     private Vector2? InDragPlane(D4 pivot, GizmoPlane plane, Vector2 screen)

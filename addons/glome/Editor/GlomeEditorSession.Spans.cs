@@ -47,8 +47,6 @@ internal sealed partial class GlomeEditorSession
                 if (Shows(OverlayItem.Collision))
                     foreach (var proxy in template.Proxies) DrawProxy(placement.Place(proxy));
             }
-        var font = overlay.GetThemeDefaultFont();
-        int fontSize = overlay.GetThemeDefaultFontSize();
         SpanHandles(layout, (handle, point) =>
         {
             if (!Project(point, out var p)) return;
@@ -56,9 +54,7 @@ internal sealed partial class GlomeEditorSession
             overlay.DrawCircle(p, 7, Colors.Black, antialiased: true);
             overlay.DrawArc(p, 6, 0, Mathf.Tau, 24, color, 2, true);
             overlay.DrawCircle(p, 2, color, antialiased: true);
-            var label = p + new Vector2(10, -6);
-            overlay.DrawStringOutline(font, label, handle.ToString(), fontSize: fontSize, size: 3, modulate: Colors.Black);
-            overlay.DrawString(font, label, handle.ToString(), fontSize: fontSize, modulate: color);
+            Caption(p,handle.ToString(),color);
         });
     }
 
@@ -68,7 +64,7 @@ internal sealed partial class GlomeEditorSession
         {
             if (mouse is not InputEventMouseButton { Pressed: true, ButtonIndex: MouseButton.Left } || !Editable) return false;
             SpanHandle? hit = null;
-            float best = 9;
+            float best = 9*EditorScale;
             SpanHandles(SelectedSpan(span), (handle, point) =>
             {
                 if (!Project(point, out var p)) return;
