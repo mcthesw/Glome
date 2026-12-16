@@ -176,7 +176,8 @@ public sealed record S3ViewportCamera
 
     internal static double AboveRoof(BakedGeometry geometry)
     {
-        double peak = double.NegativeInfinity;
+        double peak = geometry.GroundEnabled && geometry.Ground.Sin > 0
+            ? geometry.Ground.Sin : double.NegativeInfinity;
         for (int i = 0; i < geometry.Triangles.Length; ++i)
         {
             var face = geometry.Triangles[i];

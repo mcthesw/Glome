@@ -12,7 +12,8 @@ public sealed class EquatorialCharacter
     private CapsuleWorld _collision;
     private S3Frame _body, _flight;
     private double _pitch;
-    private double _height, _fallSpeed, _eyeOffset;
+    private double _height, _eyeOffset;
+    private D4 _velocity;
     private int _revision;
     private bool _supported;
     private S3Capsule Shape => new(_profile.Radius, Math.Max(0, _profile.Height - 2 * _profile.Radius));
@@ -36,23 +37,31 @@ public sealed class EquatorialCharacter
     public void SetWorld(CapsuleWorld collision, BodyProfile? profile = null)
     {
         var camera = Camera;
+        bool changed = _collision.Ground != collision.Ground;
+        bool restore = !_collision.GroundEnabled && collision.GroundEnabled;
         _collision = collision;
         _profile = profile ?? _profile;
-        if (!Flying) Place(_height);
-        if (!collision.EquatorialGroundEnabled) { _flight = camera; Flying = true; }
+        if (!collision.GroundEnabled) { _flight = camera; Flying = true; }
+        else if (restore) { Visit(new(collision.Ground.FootFrame(camera), 0)); return; }
+        else if (Flying && changed) _body = collision.Ground.FootFrame(camera);
+        else if (!Flying)
+        {
+            if (changed) _body = collision.Ground.FootFrame(_body);
+            Place(_height);
+        }
         ClearPlacement();
     }
 
     public void Visit(WalkPose arrival)
     {
-        if (!_collision.EquatorialGroundEnabled)
+        if (!_collision.GroundEnabled)
         {
             Flying = true;
             _flight = _collision.ClearPlacement(arrival.Ground.Pitch(arrival.Pitch), _profile.Radius, 0);
             return;
         }
         Flying = false;
-        _body = arrival.Ground;
+        _body = _collision.Ground == S3Ground.Equator ? arrival.Ground : _collision.Ground.FootFrame(arrival.Ground);
         Place(arrival.Elevation);
         ClearPlacement();
         _pitch = arrival.Pitch;
@@ -60,12 +69,12 @@ public sealed class EquatorialCharacter
 
     public void ToggleFlight()
     {
-        if (!_collision.EquatorialGroundEnabled) return;
+        if (!_collision.GroundEnabled) return;
         if (!Flying) { _flight = Camera; Flying = true; return; }
         Flying = false;
         _pitch = 0;
-        double feet = Math.Asin(_flight.P.Y) * _collision.Radius - _profile.EyeHeight;
-        // Free flight can cross a solid equator. A perforated floor can have valid landings below it.
+        double feet = _collision.Ground.HeightAngle(_flight.P) * _collision.Radius - _profile.EyeHeight;
+        // A perforated floor can have valid landings below it.
         Place(_collision.ContinuousGround ? Math.Max(0, feet) : feet);
         ClearPlacement();
     }
@@ -81,7 +90,7 @@ public sealed class EquatorialCharacter
     // footprint also follows great circles (project the ray's 2-plane along U).
     private void TrackFlightPosition(D4 position)
     {
-        if (!_collision.EquatorialGroundEnabled) return;
+        if (!_collision.GroundEnabled || _collision.Ground != S3Ground.Equator) return;
         D4 ground = position.Reject(D4.Up);
         if (ground.Length < 1e-12) return; // At the vertical pole, retain the last meridian.
         ground = ground.Unit();
@@ -93,7 +102,12 @@ public sealed class EquatorialCharacter
 
     private void AlignFlightHeading()
     {
-        if (!_collision.EquatorialGroundEnabled) return;
+        if (!_collision.GroundEnabled) return;
+        if (_collision.Ground != S3Ground.Equator)
+        {
+            _body = _collision.Ground.FootFrame(_flight);
+            return;
+        }
         D4 back = _flight.Back.Reject(D4.Up).Reject(_body.P);
         if (back.Length < 1e-9) return;
         back = back.Unit();
@@ -104,7 +118,7 @@ public sealed class EquatorialCharacter
     {
         if (Flying)
         {
-            if (!_collision.EquatorialGroundEnabled)
+            if (!_collision.GroundEnabled)
                 _flight = _collision.ClearPlacement(_flight, _profile.Radius, 0);
             TrackFlightPosition(_flight.P);
             AlignFlightHeading();
@@ -122,6 +136,14 @@ public sealed class EquatorialCharacter
     // contact, look pitch and transported axes while switching collision charts.
     public void CrossBoundary(CapsuleWorld destination, S3Frame mapped)
     {
+        if (!Flying && (_collision.Ground != S3Ground.Equator || destination.Ground != S3Ground.Equator))
+            throw new NotSupportedException("Walking through a circular throat requires two equatorial sections.");
+        if (!Flying && _velocity != default)
+        {
+            var from = _body.Travel(_body.Up, _height / _collision.Radius);
+            var to = mapped.Travel(mapped.Up, _height / destination.Radius);
+            _velocity = to.Local(_velocity.Dot(from.Right), _velocity.Dot(from.Up), _velocity.Dot(from.Back));
+        }
         if (_collision != destination)
         {
             _collision = destination;
@@ -159,13 +181,13 @@ public sealed class EquatorialCharacter
         D4 movement = frame.Local(x, Flying ? y : 0, z);
         if (!Flying)
         {
-            int strides = Math.Max(1, (int)Math.Ceiling(metres / .18));
+            int strides = Math.Max(1, (int)Math.Ceiling(Math.Max(metres / .18, seconds * 30)));
             for (int i = 0; i < strides; i++)
                 Walk(_body.Local(x, 0, z), metres / strides, seconds / strides);
             return;
         }
         if (movement.Length < 1e-12) return;
-        if (_collision.EquatorialGroundEnabled && !collideInFlight)
+        if (_collision.GroundEnabled && !collideInFlight)
         {
             // Dev flight moves cleanly along great circles without colliding/tilting on curved walls.
             _flight = _flight.Travel(movement.Unit(), metres / _collision.Radius);
@@ -185,21 +207,24 @@ public sealed class EquatorialCharacter
         // Contact vertices come from single-precision authoring. Keep exact
         // designed horizons stable when placing the eye on the equator.
         _height = _supported ? Math.Round(support, 6) : desired;
-        _eyeOffset = _fallSpeed = 0;
+        _eyeOffset = 0;
+        _velocity = default;
     }
 
     private void SetFoot(S3Frame sole)
     {
-        var horizontal = sole.P.Reject(D4.Up).Unit();
-        _body = _body.At(horizontal);
-        _height = Math.Asin(Math.Clamp(sole.P.Y, -1, 1)) * _collision.Radius;
+        _body = _collision.Ground.FootFrame(sole);
+        _height = _collision.Ground.HeightAngle(sole.P) * _collision.Radius;
     }
 
     private void Walk(D4 direction, double metres, double dt)
     {
         if (_revision != _collision.Revision) ClearPlacement();
         double r = _collision.Radius;
-        if (Grounded && !_collision.HasElevation && _height == 0 && _collision.ContinuousGround)
+        var gravity = _collision.Gravity;
+        bool standard = _collision.Ground.Kind == GroundKind.Equator && gravity == S3Gravity.Standard;
+        if (Grounded && !_collision.HasElevation && _height == 0 && _collision.ContinuousGround &&
+            (standard || gravity.SampleAcceleration(_body.P).Dot(_body.Up) <= 1e-10))
         {
             if (direction.Length > 1e-12)
                 _body = _collision.Move(_body, direction.Unit(), metres, _profile.Radius, _profile.Height);
@@ -207,22 +232,22 @@ public sealed class EquatorialCharacter
         }
         var origin = _body;
         double before = _height;
-        var sole = _body.Travel(D4.Up, before / r);
+        var sole = _body.Travel(_body.Up, before / r);
         if (metres > 0 && direction.Length > 1e-12)
         {
             var moved = _collision.Move(sole, direction.Unit(), metres, _profile.Radius, _profile.Height);
             SetFoot(moved);
         }
-        double gravity = S3Gravity.StandardStrength * Math.Cos(before / r);
-        double drop = (_fallSpeed + .5 * gravity * dt) * dt;
+        sole = _body.Travel(_body.Up, before / r);
+        bool lifts = gravity.SampleAcceleration(sole.P).Dot(sole.Up) > 1e-10;
         double support = _collision.SupportHeight(_body.P, before + (Grounded ? StepUp : 0) + 1e-8);
-        if (double.IsFinite(support) && support >= before - (Grounded ? StepDownMax : drop) - 1e-9)
+        if (!lifts && double.IsFinite(support) && support >= before - (Grounded ? StepDownMax : 0) - 1e-9)
         {
             if (support > before + .002)
             {
                 // A step lifts the upper sphere too. Check its ascent under
                 // lintels before committing either part of the stride.
-                var head = Shape.Eye(_body.Travel(D4.Up, before / r), r);
+                var head = Shape.Eye(sole, r);
                 if (_collision.SweepCapsule(new(_profile.Radius, 0), head,
                     head.Travel(head.Up, (support - before) / r), out _))
                 {
@@ -233,26 +258,26 @@ public sealed class EquatorialCharacter
             }
             _height = support;
             _supported = true;
-            _fallSpeed = 0;
+            _velocity = default;
             _eyeOffset = Math.Clamp(_eyeOffset + before - _height, -.35, .35) * Math.Exp(-dt / .085);
             return;
         }
         _supported = false;
-        var eye = Shape.Eye(_body.Travel(D4.Up, before / r), r);
-        var lower = eye.Travel(-eye.Up, drop / r);
-        if (drop > 0 && _collision.SweepCapsule(Shape, eye, lower, out var hit) &&
-            hit.Normal.Dot(eye.Up) > .05)
-        {
-            var reached = (eye.P * (1 - hit.Fraction) + lower.P * hit.Fraction).Unit();
-            SetFoot(Shape.Sole(eye.At(reached), r));
-            _supported = hit.Walkable;
-            _fallSpeed = 0;
-        }
-        else
-        {
-            _height = before - drop;
-            _fallSpeed += gravity * dt;
-        }
         _eyeOffset = 0;
+        if (dt <= 0) return;
+        var next = gravity.Integrate(sole, ref _velocity, dt, r);
+        next = next.AlignUp(_collision.Ground.Normal(next.P));
+        var eye = Shape.Eye(sole, r);
+        var target = Shape.Eye(next, r);
+        if (_collision.SweepCapsule(Shape, eye, target, out var hit))
+        {
+            var reached = (eye.P * (1 - hit.Fraction) + target.P * hit.Fraction).Unit();
+            var standing = eye.At(reached).AlignUp(_collision.Ground.Normal(reached));
+            SetFoot(Shape.Sole(standing, r));
+            _supported = hit.Walkable && hit.Normal.Dot(standing.Up) > .05 && hit.WalkableNormal.Dot(standing.Up) > .55;
+            if (_supported && hit.SurfaceId == -1) _height = 0;
+            _velocity = _supported ? default : _velocity.Reject(hit.Normal);
+        }
+        else SetFoot(next);
     }
 }

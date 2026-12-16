@@ -35,11 +35,12 @@ public sealed partial class CapsuleWorld
     // support is also used by spawn placement and authored route diagnostics.
     public double SupportHeight(D4 ground, double ceiling)
     {
-        double highest = EquatorialGroundEnabled && ceiling >= 0 && (_coversGround?.Invoke(ground) ?? true)
+        double highest = GroundEnabled && ceiling >= 0 && (_coversGround?.Invoke(ground) ?? true)
             ? 0 : double.NegativeInfinity;
-        var ray = new ArcRay(ground, D4.Up);
-        double lo = double.IsFinite(highest) ? highest / Radius : -Math.PI / 2;
-        double hi = Math.Min(ceiling / Radius, Math.PI / 2);
+        if (!HasElevation) return highest;
+        var ray = new ArcRay(ground, Ground.Kind == GroundKind.Equator ? D4.Up : Ground.Normal(ground));
+        double lo = double.IsFinite(highest) ? highest / Radius : Ground.MinHeightAngle;
+        double hi = Math.Min(ceiling / Radius, Ground.MaxHeightAngle);
         if (hi < lo) return highest;
         double half = (hi - lo) / 2;
         if (_walkableProxies > 0)
@@ -47,7 +48,8 @@ public sealed partial class CapsuleWorld
             foreach (int id in Nearby(ray.At(lo + half), half))
             {
                 var p = _proxies[id];
-                if (p.WalkableTop && p.TopHeight(ground, out double h) && h <= ceiling && h > highest) highest = h;
+                if (p.WalkableTop && p.TopHeight(ground, ray.D, out double h) &&
+                    h >= lo * Radius && h <= hi * Radius && h > highest) highest = h;
             }
         }
         void TestFaces(StaticContactBake mesh)
@@ -97,7 +99,7 @@ public sealed partial class CapsuleWorld
         if (blocked)
         {
             var centre = (start.P * (1 - hit.Fraction) + end.P * hit.Fraction).Unit();
-            first = start.P.AngleTo(centre);
+            first = Ground.Kind == GroundKind.Equator ? start.P.AngleTo(centre) : arc * hit.Fraction;
             normal = hit.Normal;
             return true;
         }
@@ -134,6 +136,7 @@ public sealed partial class CapsuleWorld
     // the clearance of both end spheres against each finite solid's planes.
     private bool HorizontalExit(S3Frame sole, S3Capsule shape, ProxyBoundary solid, out S3Frame clear)
     {
+        if (Ground.IsTorus) return TorusExit(sole, shape, solid, out clear);
         double latitude = Math.Asin(Math.Clamp(sole.P.Y, -1, 1));
         var foot = sole.At(sole.P.Reject(D4.Up).Unit());
         double lo = latitude + shape.Radius / Radius, hi = lo + shape.AxisLength / Radius;
@@ -170,11 +173,21 @@ public sealed partial class CapsuleWorld
     public S3Frame Move(S3Frame frame, D4 direction, double metres, double bodyRadius, double standingHeight,
         Action<D4>? onPosition = null)
     {
-        if (!EquatorialGroundEnabled) standingHeight = 0;
+        if (!GroundEnabled) standingHeight = 0;
+        bool surfaceStride = standingHeight > 0 && Ground.Kind != GroundKind.Equator;
         double distance = metres / Radius;
         if (distance <= 1e-12) return frame;
         // Split long movements into arcs shorter than a hemisphere, never into point samples.
-        int steps = Math.Max(1, (int)Math.Ceiling(distance / 0.18));
+        double arcLimit = .18;
+        if (surfaceStride)
+        {
+            var a = Ground.IsTorus ? S3Ground.XY(frame.P) : D4.Up * frame.P.Y;
+            double scale = (frame.P - a).Length;
+            if (Ground.IsTorus) scale = Math.Min(scale, a.Length);
+            // Limit the sweep in each circle's own angular coordinate too.
+            arcLimit *= Math.Max(scale, Math.Min(1, bodyRadius / Radius));
+        }
+        int steps = Math.Max(1, (int)Math.Ceiling(distance / arcLimit));
         double x = direction.Dot(frame.Right), y = direction.Dot(frame.Up), z = direction.Dot(frame.Back);
         for (int i = 0; i < steps; i++)
         {
@@ -183,7 +196,7 @@ public sealed partial class CapsuleWorld
             for (int contact = 0; contact < 4 && remaining > 1e-9; contact++)
             {
                 var ray = new ArcRay(frame.P, d);
-                var end = frame.Travel(d, remaining);
+                var end = surfaceStride ? Ground.Advance(frame, d, remaining) : frame.Travel(d, remaining);
                 bool blocked = SweepBody(frame, end, ray, remaining, bodyRadius, standingHeight, out double first, out var wall, out var hit);
                 if (!blocked)
                 {
@@ -203,13 +216,15 @@ public sealed partial class CapsuleWorld
                     }
                 }
                 double advance = Math.Max(0, first - (standingHeight > 0 ? .00015 : 1e-10) / Radius);
-                frame = frame.Travel(d, advance);
+                var heading = surfaceStride ? new D2(d.Dot(frame.Right), d.Dot(frame.Back)) : default;
+                frame = surfaceStride ? Ground.Advance(frame, d, advance) : frame.Travel(d, advance);
                 onPosition?.Invoke(frame.P);
                 D4 normalAtContact = wall;
                 wall = wall.Reject(frame.P);
                 if (standingHeight > 0) wall = wall.Reject(frame.Up);
                 if (wall.Length < 1e-9) break;
-                D4 slide = ray.Tangent(advance).Reject(wall.Unit());
+                D4 forward = surfaceStride ? frame.Local(heading.X, 0, heading.Y) : ray.Tangent(advance);
+                D4 slide = forward.Reject(wall.Unit());
                 remaining = (remaining - advance) * slide.Length;
                 if (remaining > 1e-9)
                 {

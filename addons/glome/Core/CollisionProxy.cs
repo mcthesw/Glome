@@ -45,14 +45,15 @@ public sealed class CollisionProxy
 
     // Intersect the vertical great circle q cos(h/R) + U sin(h/R) with the
     // homogeneous top plane, then clip the strike against the finite chart box.
-    internal bool TopHeight(D4 ground, out double metres)
+    internal bool TopHeight(D4 ground, D4 up, out double metres)
     {
         D4 plane = _y - _pole * _half.Y;
         metres = 0;
-        if (plane.Y <= 0 || _pole.Dot(ground) <= 0) return false;
-        double angle = Math.Atan2(-plane.Dot(ground), plane.Y);
+        double vertical = plane.Dot(up);
+        if (vertical <= 0 || _pole.Dot(ground) <= 0) return false;
+        double angle = Math.Atan2(-plane.Dot(ground), vertical);
         metres = angle * _radius;
-        D4 strike = ground * Math.Cos(angle) + D4.Up * Math.Sin(angle);
+        D4 strike = ground * Math.Cos(angle) + up * Math.Sin(angle);
         double w = _pole.Dot(strike);
         if (_round) return w > 0 && double.Hypot(_x.Dot(strike)/_half.X, _z.Dot(strike)/_half.Z) <= w + 1e-12;
         return w > 0 && Math.Abs(_x.Dot(strike)) <= (_half.X + 1e-6) * w
@@ -107,13 +108,16 @@ public sealed class ConvexDeck(D4[] boundaries)
 
     public ReadOnlySpan<D4> Planes => planes;
 
-    public bool Support(D4 ground, double radius, out double metres)
+    public bool Support(D4 ground, double radius, out double metres) => Support(ground, D4.Up, radius, out metres);
+
+    public bool Support(D4 ground, D4 up, double radius, out double metres)
     {
         var top = planes[0];
-        if (Math.Abs(top.Y) <= 1e-12 && Math.Abs(top.Dot(ground)) <= 1e-12) { metres = 0; return false; }
-        double angle = Math.Atan2(-top.Dot(ground), top.Y);
+        double vertical = top.Dot(up);
+        if (Math.Abs(vertical) <= 1e-12 && Math.Abs(top.Dot(ground)) <= 1e-12) { metres = 0; return false; }
+        double angle = Math.Atan2(-top.Dot(ground), vertical);
         metres = radius * angle;
-        var strike = ground * Math.Cos(angle) + D4.Up * Math.Sin(angle);
+        var strike = ground * Math.Cos(angle) + up * Math.Sin(angle);
         foreach (var plane in planes)
             if (plane.Dot(strike) > 1e-10) return false;
         return true;

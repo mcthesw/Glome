@@ -32,6 +32,9 @@ public sealed partial class CapsuleWorld
     public QueryCounters? Counters { get; set; }
     public double Radius { get; }
     public bool EquatorialGroundEnabled { get; }
+    public bool GroundEnabled => EquatorialGroundEnabled;
+    public S3Ground Ground { get; }
+    public S3Gravity Gravity { get; }
     public int ProxyCount => _proxies.Length;
     internal ReadOnlySpan<CollisionFace> Faces => ContactMesh.Faces;
     internal StaticContactBake ContactMesh { get; }
@@ -44,15 +47,19 @@ public sealed partial class CapsuleWorld
     internal bool ContinuousGround => EquatorialGroundEnabled && _coversGround == null;
 
     public CapsuleWorld(double radius, IEnumerable<CollisionProxy> proxies, bool equatorialGroundEnabled = true,
-        IEnumerable<CollisionFace>? surfaces = null, Predicate<int>? includeProxy = null, Predicate<D4>? coversGround = null)
-        : this(radius, proxies.ToArray(), equatorialGroundEnabled, surfaces, includeProxy, coversGround, null) { }
+        IEnumerable<CollisionFace>? surfaces = null, Predicate<int>? includeProxy = null, Predicate<D4>? coversGround = null,
+        S3Ground ground = default, S3Gravity? gravity = null)
+        : this(radius, proxies.ToArray(), equatorialGroundEnabled, surfaces, includeProxy, coversGround, null, ground, gravity) { }
 
     internal CapsuleWorld(double radius, CollisionProxy[] proxies, bool ground, IEnumerable<CollisionFace>? surfaces,
-        Predicate<int>? includeProxy, Predicate<D4>? coversGround, StaticContactBake? cached)
+        Predicate<int>? includeProxy, Predicate<D4>? coversGround, StaticContactBake? cached,
+        S3Ground surface = default, S3Gravity? gravity = null)
     {
         if (!double.IsFinite(radius) || radius <= 0) throw new ArgumentOutOfRangeException(nameof(radius));
         Radius = radius;
         EquatorialGroundEnabled = ground;
+        Ground = surface;
+        Gravity = gravity ?? S3Gravity.ForGround(surface);
         _proxies = proxies;
         _slots = Array.FindAll(Enumerable.Range(0, proxies.Length).ToArray(), includeProxy ?? (_ => true));
         ContactMesh = cached ?? StaticContactBake.Build(surfaces?.ToArray() ?? []);
@@ -239,7 +246,14 @@ public sealed partial class CapsuleWorld
 
         if (!region.HasValue)
         {
-            if (EquatorialGroundEnabled && step != StepGeometry.Barriers) Test(CapsuleFeature.Ground);
+            if (GroundEnabled && step != StepGeometry.Barriers)
+            {
+                if (Ground.Kind == GroundKind.Equator) Test(CapsuleFeature.Ground);
+                // A constrained stride follows an exact parallel level. Its
+                // interpolation chord can cut the surface between clear feet.
+                else if (step == StepGeometry.All && Math.Abs(Ground.HeightAngle(centre)) <= bound)
+                    found = SweepGround(a, b, rho, speedBound, start.Up, floorOnly, nextEntry, out best);
+            }
             foreach (int id in Nearby(centre, bound))
             {
                 if (step != StepGeometry.All && _proxies[id].WalkableTop != (step == StepGeometry.Treads)) continue;

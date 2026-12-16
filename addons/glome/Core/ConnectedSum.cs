@@ -30,8 +30,12 @@ public sealed class ThroatSide
     }
 
     // The physical intersection of the cap with the walking equator.
-    public ThroatSide? GroundSection()
+    public ThroatSide? GroundSection() => GroundSection(S3Ground.Equator);
+
+    public ThroatSide? GroundSection(S3Ground ground)
     {
+        if (ground != S3Ground.Equator)
+            throw new NotSupportedException("The circular walking section is defined only for the equator.");
         var horizontal = Centre.Reject(D4.Up);
         if (horizontal.Length <= Cos) return null;
         double cosine = Cos / horizontal.Length;

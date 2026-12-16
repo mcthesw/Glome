@@ -41,10 +41,11 @@ internal sealed class MovableTransform(int firstFace, int faceCount, int firstNo
 public sealed class BakedGeometry(double radius, GeodesicTriangle[] triangles, CapNode[] nodes,
                                   bool equatorialGroundEnabled = true, Func<int, D2, bool>? covers = null,
                                   D2? groundUvScale = null, D2 groundUvOffset = default, int cutoutGround = -1,
-                                  Predicate<D4>? groundMask = null)
+                                  Predicate<D4>? groundMask = null, S3Ground ground = default)
 {
     private readonly Func<D4, D2, bool>? _coversGround = GroundCoverage(groundMask, cutoutGround, covers);
-    private readonly double _traceLimit = equatorialGroundEnabled && groundMask is null && cutoutGround < 0 ? Math.PI : Math.Tau;
+    private readonly double _traceLimit = equatorialGroundEnabled && ground.Kind == GroundKind.Equator &&
+        groundMask is null && cutoutGround < 0 ? Math.PI : Math.Tau;
 
     private static Func<D4, D2, bool>? GroundCoverage(Predicate<D4>? mask, int material, Func<int, D2, bool>? coverage)
     {
@@ -57,6 +58,8 @@ public sealed class BakedGeometry(double radius, GeodesicTriangle[] triangles, C
     public GeodesicTriangle[] Triangles { get; } = triangles;
     public CapNode[] Nodes { get; } = nodes;
     public bool EquatorialGroundEnabled { get; } = equatorialGroundEnabled;
+    public S3Ground Ground { get; } = ground;
+    public bool GroundEnabled => EquatorialGroundEnabled;
     internal int StaticFaceCount { get; set; } = triangles.Length;
     internal int StaticNodeCount { get; set; } = nodes.Length;
     internal MovableTransform[]? DynamicTransforms { get; set; }
@@ -132,18 +135,20 @@ public sealed class BakedGeometry(double radius, GeodesicTriangle[] triangles, C
                           double? hi = null, int ignoredTriangle = -1, Predicate<GeodesicTriangle>? filter = null,
                           bool includeEquator = true)
     {
-        double end = hi ?? _traceLimit;
+        double end = hi ?? (includeEquator ? _traceLimit : Math.Tau);
         var hit = new RayHit(HitKind.Miss, -1, end, default);
-        double ground = ArcRay.FirstRoot(ray.P.Y, ray.D.Y, lo);
-        if (EquatorialGroundEnabled && includeEquator && double.IsFinite(ground) && ground <= end)
+        if (GroundEnabled && includeEquator)
         {
+            Span<double> roots = stackalloc double[4];
+            int count = Ground.Crossings(ray, lo, end, roots);
             var scale = groundUvScale ?? new D2(0.25, 0.25);
-            for (int crossing = 0; crossing < 2 && ground <= end; crossing++, ground += Math.PI)
+            foreach (var t in roots[..count])
             {
-                D4 x = ray.At(ground);
-                var uv = new D2(x.X * Radius * scale.X, x.Z * Radius * scale.Y) + groundUvOffset;
+                D4 x = ray.At(t);
+                var coord = Ground.Coordinates(x);
+                var uv = new D2(coord.X * Radius * scale.X, coord.Y * Radius * scale.Y) + groundUvOffset;
                 if (_coversGround != null && !_coversGround(x, uv)) continue;
-                hit = new(HitKind.Ground, -1, ground, uv);
+                hit = new(HitKind.Ground, -1, t, uv);
                 break;
             }
         }
