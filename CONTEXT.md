@@ -24,8 +24,11 @@ _Avoid_: Opposite side, far pole (unless referring to vertical $\pm Y$ poles)
 The analytical great 2-sphere $p_y = 0$ used as the default walkable ground plane and primary-ray floor when enabled on `S3Space3D` and `S3Environment`.
 _Avoid_: Flat floor, horizon plane
 
+**Analytic Ground (`S3Ground`)** / **解析地面**:
+The equator, a small 2-sphere at fixed latitude, or a product of circles in XY and ZW. The selected level defines zero height and the walking normal. The gravity field can match this level or be set independently.
+
 **Ground Aperture** / **地面开孔**:
-An analytical opening cut out of the equatorial ground via CPU `GlomeBakeOptions.GroundMask` (returns `true` where ground exists) and GPU `GLOME_GROUND_HOLE(x)` (returns `true` inside the hole).
+An opening cut out of the selected analytic ground via CPU `GlomeBakeOptions.GroundMask` (returns `true` where ground exists) and GPU `GLOME_GROUND_HOLE(x)` (returns `true` inside the hole).
 _Avoid_: Ground hole shader, missing floor
 
 ## Authoring & Charts

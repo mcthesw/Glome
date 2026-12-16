@@ -46,7 +46,7 @@ D4 point = quarter.P; // (1, 0, 0, 0)
 
 用 `new CapsuleWorld(radius, proxies)` 创建查询世界。`S3Capsule(radius, axisLength)` 以米为单位，姿态原点是上端球心。用 `Eye` 和 `Sole` 在眼部与脚底标架之间转换。`SweepCapsule` 检测两个标架之间的平移与旋转，`ResolveOverlap` 处理起始穿透，`FindFloor` 沿脚底标架查询可行走支撑面。
 
-`CharacterGround.StepUp` 依次检查头顶余量、向前移动的净空和落脚支撑。成功时再应用返回的姿态。空中运动可调用 `S3Gravity.SampleAcceleration(position)`，将指定竖直方向投影到当前位置的切空间，得到以 m/s² 为单位的加速度。
+`CharacterGround.StepUp` 依次检查头顶余量、向前移动的净空和落脚支撑。成功时再应用返回的姿态。空中运动可调用 `world.Gravity.SampleAcceleration(position)`，得到当前位置切空间内的加速度，单位为 m/s²。重力场默认与所选地面匹配。需要独立设置时，给 `CapsuleWorld` 传入 `gravity`。
 
 ## 构建大型 BVH
 

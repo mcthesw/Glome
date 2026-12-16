@@ -74,7 +74,9 @@ import AbiRecordDiagram from '../../../../components/diagrams/AbiRecordDiagram.a
 
 <AbiRecordDiagram record="EnvironmentBlock" lang="zh-CN" />
 
-颜色均为线性 RGB，`fog_density.w` 为每米雾密度。`mode_ground_mat.xy` 存 `(shadingMode, groundMaterialIndex)`（负值关闭赤道地面），`ground_uv_xform` 存地面 UV 缩放 XY 与偏移 ZW。
+颜色均为线性 RGB，`fog_density.w` 为每米雾密度。`mode_ground_mat.xy` 存 `(shadingMode, groundMaterialIndex)`，地面索引为负时关闭地面。Z 的最低位控制剖面封口，其余位存 `GroundKind`。W 按浮点数的位模式存放球面的 Y 坐标或环面 XY 圆的半径平方。旧赤道描述中的类型和等值面参数均为零。
+
+`ground_uv_xform` 存地面 UV 缩放 XY 与偏移 ZW。应用变换前，球面使用 XZ 坐标乘世界半径。环面使用从正 Y 轴和正 W 轴量起的两段弧长，分别在半圈处换向。用 `ground_normal(x)` 取得单位交点处的地面法线。
 
 ## 材质与遍历标志
 
@@ -134,7 +136,7 @@ import AbiRecordDiagram from '../../../../components/diagrams/AbiRecordDiagram.a
 | `float uv_footprint(Triangle tri, vec4 x, vec2 uv, float angular)` | 估算用于 mip 选择的 UV 足迹 |
 | `vec4 bump_from_uv(Triangle tri, vec4 x, vec4 n, vec2 uv, vec2 dh)` | 根据 UV 高度偏导扰动切向法线 |
 | `vec4 smooth_normal(Triangle tri, vec3 weights, vec4 x)` | 插值切向法线（退化回退到 `tri.plane`） |
-| `Hit trace_primary(vec4 p, vec4 d)` | 追踪 `[RAY_MIN, π]`；无地面且未命中时从 `(-p, -d)` 续追至 `2π` |
+| `Hit trace_primary(vec4 p, vec4 d)` | 在 `[RAY_MIN, π]` 未命中时，从 `(-p, -d)` 续追至 `2π`。只有无孔且不透明的赤道地面可跳过后半圈。 |
 
 ### glome_lighting.glslinc
 
@@ -152,7 +154,7 @@ import AbiRecordDiagram from '../../../../components/diagrams/AbiRecordDiagram.a
 | 钩子 | 调用时机 |
 | --- | --- |
 | `GLOME_VIEWPORT` | 仅编辑器投影视图的 `viewport` 变体使用。它在 Set 0 的 binding 15 读取 224 字节投影参数。常规运行时使用 `base`，仍只需要 binding 0 到 14。 |
-| `GLOME_GROUND_HOLE(x)` | 有效赤道交点处、地面覆盖检测前；返回 `true` 挖孔（与 CPU `GroundMask(x) = !hole(x)` 互补）。 |
+| `GLOME_GROUND_HOLE(x)` | 返回 `true` 跳过当前交点。后续各根分别检测开孔与透明裁切。与 CPU `GroundMask(x) = !hole(x)` 配套使用。 |
 | `GLOME_OPAQUE_TWO_SIDED` | 跳过地面裁切覆盖、三角形面剔除与三角形裁切覆盖。 |
 | `GLOME_ANALYTIC_HIT(p,d,lo,any_hit,h)` | 地面之后、BVH 之前；遵守 `[lo, h.t]` 与 `any_hit` 就地更新 `h`。 |
 | `GLOME_EXCLUDE_CANDIDATE(j)` | 三角形包含测试之后、深度/剔除/裁切前；返回 `true` 跳过三角形 `j`。 |

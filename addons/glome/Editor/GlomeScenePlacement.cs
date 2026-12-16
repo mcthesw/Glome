@@ -17,11 +17,12 @@ internal static class GlomeScenePlacement
         double t = hit.T;
         if (hit.Kind == HitKind.Miss)
         {
-            double floor = ArcRay.FirstRoot(ray.P.Y, ray.D.Y, BakedGeometry.RayStart);
+            double floor = bake.Ground == S3Ground.Equator
+                ? ArcRay.FirstRoot(ray.P.Y, ray.D.Y, BakedGeometry.RayStart) : double.PositiveInfinity;
             t = floor < Math.PI / 2 ? floor : Math.Min(4.85/r, .4*Math.PI);
         }
         var transported = eye.Travel(ray.D, t);
-        var up = hit.Kind == HitKind.Triangle ? bake.Geometry.Triangles[hit.Triangle].Plane : D4.Up;
+        var up = hit.Kind == HitKind.Triangle ? bake.Geometry.NormalOf(hit.Triangle) : bake.Ground.Normal(transported.P);
         if (hit.Kind == HitKind.Triangle && up.Dot(ray.Tangent(t)) > 0) up = -up;
         up = up.Reject(transported.P);
         if (up.Length < 1e-9) up = transported.Up;

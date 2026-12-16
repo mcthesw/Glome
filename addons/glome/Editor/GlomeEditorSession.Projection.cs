@@ -100,7 +100,7 @@ internal sealed partial class GlomeEditorSession
         flyNumber.MaxValue = 128;
         flyNumber.Step = .01;
         perspectiveBar.AddChild(new VSeparator());
-        ActionButton(perspectiveBar,"Level","Level the horizon",() => SetView(GlomeAuthoring.Level(_view),null));
+        ActionButton(perspectiveBar,"Level","Level the horizon",() => SetView(GlomeAuthoring.Level(_view, ViewGround),null));
         ActionButton(perspectiveBar,"Origin","Go to the world origin",() => SetView(S3Frame.Identity,null));
         ActionButton(perspectiveBar,"Antipode","Move to the opposite viewpoint",() => SetView(GlomeAuthoring.Opposite(_view),-_pivot));
         ActionButton(perspectiveBar,"From 3D","Use the 3D editor camera",From3D);
@@ -183,7 +183,10 @@ internal sealed partial class GlomeEditorSession
         lastMap = S3ProjectionMode.EqualEarth;
         ground = S3Frame.Identity;
         zoom = 1;
-        cut = 1.5;
+        // Map heights keep the equatorial datum. Start above the highest
+        // latitude of the selected level so a positive cap is visible.
+        cut = 1.5 + (_bake is { Geometry.GroundEnabled: true } bake
+            ? Math.Max(0, bake.Ground.Angle) * bake.Geometry.Radius : 0);
         azimuth = sectionHeight = 0;
         thickness = S3ViewportCamera.DefaultSectionHalfThickness;
     }

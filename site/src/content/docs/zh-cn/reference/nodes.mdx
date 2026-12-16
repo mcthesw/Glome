@@ -10,7 +10,13 @@ description: "S3Space3D、S3Anchor3D、S3Camera3D、S3CharacterController、Walk
 | 属性 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `Radius` | `double` | `1` | 曲率半径 $R$（m），修改会触发重烘焙。人体尺度场景建议设为 `10`–`32`（默认 `1` 小于默认 `1.65 m` 眼高）。 |
-| `EquatorialGroundEnabled` | `bool` | `true` | $p_y = 0$ 解析赤道地面，须同时在 `Environment` 中启用。 |
+| `EquatorialGroundEnabled` | `bool` | `true` | 沿用旧场景的开关名，控制全部解析地面。须同时在 `Environment` 中启用。 |
+| `GroundShape` | `GroundKind` | `Equator` | 每个世界独立选择赤道 `Equator`、小球面 `SmallSphere` 或乘积环面 `ProductTorus`。 |
+| `SphereLatitudeDegrees` | `double` | `-30` | 小球面纬度，须大于 −90° 且小于 90°。取 0 时回到赤道。 |
+| `TorusRadiusRatio` | `double` | `1` | XY 圆半径与 ZW 圆半径的比值，须为正数。等半径时是经典 Clifford 环面。 |
+| `GravityMode` | `S3GravityMode` | `MatchGround` | 默认匹配地面，也可独立选用线性势 `Linear`、环面势 `ProductTorus` 或无重力 `None`。 |
+| `GravityStrength` | `double` | `9.81` | 参考面上的有符号重力加速度，单位为 m/s²。负值反转重力方向。 |
+| `GravityAxis` | `Vector4` | `(0,1,0,0)` | 线性势的向上轴，须为非零向量，构造重力场时自动归一化。 |
 | `Environment` | `S3Environment` | `new()` | 烘焙时采集的环境资源。 |
 | `AutoStart` | `bool` | `true` | 进入场景树后自动烘焙并渲染，需在入树前设置。 |
 | `RenderProgram` | `S3RenderProgram?` | `null` | 启动时读取的自定义计算程序；留空使用内置标准渲染器。 |
@@ -28,6 +34,12 @@ description: "S3Space3D、S3Anchor3D、S3Camera3D、S3CharacterController、Walk
 | `void RequestRebake()` | 请求在下一帧重新烘焙，并丢弃尚未完成的旧烘焙。 |
 | `protected virtual double ConstrainRadius(double value)` | 重写以在赋值前约束 `Radius`。 |
 | `protected virtual void OnRadiusChanged()` | `Radius` 更新后、调用 `RequestRebake()` 前触发。 |
+
+### 对照地面
+
+分别用 **F6** 运行 `addons/glome/Examples/SmallSphere.tscn` 和 `ProductTorus.tscn`。两组门都沿仰角 20° 的同一条路线布置，向侧面走就能看出地面如何分开。环面示例采用 $\tan 20^\circ$ 的半径比，设为 `1` 可观察等半径环面。更换地面后，用 **Snap to Ground** 重新贴合锚点。绝对切图角度和地图高度仍以赤道为基准。
+
+修改地面或重力会触发重烘焙。读取同一次发布的 `LastBake.Ground` 与 `LastBake.Gravity` 可获得生效值。相机沿地面法线抬升。设置尺寸时，应让头顶低于向上法线相交的位置。详见[地面与重力](/zh-cn/reference/core-math/#s3ground-与-s3gravity)。
 
 ## S3Anchor3D
 
@@ -68,7 +80,7 @@ description: "S3Space3D、S3Anchor3D、S3Camera3D、S3CharacterController、Walk
 
 ## S3Camera3D
 
-无当前 `S3Camera3D` 时，自动会话默认在 `new WalkPose(S3Frame.Identity, 0).Eye(Radius, 1.65)` 以 `70°` 垂直视场角渲染。
+没有当前 `S3Camera3D` 时，自动会话将原点投影到所选地面，再沿法线抬升 1.65 m，以 70° 垂直视场角渲染。
 
 | 属性 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
@@ -81,7 +93,7 @@ description: "S3Space3D、S3Anchor3D、S3Camera3D、S3CharacterController、Walk
 
 ## S3CharacterController
 
-作为当前 `S3Camera3D` 的直接父节点时自动绑定到碰撞世界；无赤道地面时以六自由度飞行启动。
+作为当前 `S3Camera3D` 的直接父节点时自动绑定到碰撞世界。关闭解析地面后以六自由度飞行启动。
 
 | 属性 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
@@ -95,6 +107,7 @@ description: "S3Space3D、S3Anchor3D、S3Camera3D、S3CharacterController、Walk
 | `CaptureMouseOnStart` | `bool` | `true` | 启用默认输入时启动即捕获鼠标 |
 | `EnableDefaultInput` | `bool` | `true` | 内置 `WASD`、鼠标视角与 `Esc` 切换捕获 |
 | `Flying` | `bool` | `false` | 只读，当前是否处于飞行模式 |
+| `Grounded` | `bool` | `false` | 只读，当前是否受到地面或可走台面的支撑 |
 
 | 方法 | 作用 |
 | --- | --- |

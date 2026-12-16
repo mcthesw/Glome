@@ -1,0 +1,16 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://addons/glome/Examples/SmallSphere.tscn" id="1"]
+
+[node name="ProductTorus" instance=ExtResource("1")]
+GroundShape = 2
+TorusRadiusRatio = 0.36397023426620234
+
+[node name="Gate1" parent="." index="1"]
+LocalOffset = Vector3(0, -0.23, 0)
+
+[node name="Gate2" parent="." index="2"]
+LocalOffset = Vector3(0, -0.23, 0)
+
+[node name="Gate3" parent="." index="3"]
+LocalOffset = Vector3(0, -0.23, 0)

@@ -120,27 +120,81 @@ bool next_leaf(inout int i, vec4 start, vec4 tangent, vec2 end_cs, out int first
     return next_leaf(i,camera.dims.z,start,tangent,end_cs,first,stop);
 }
 struct TraceRegion { int bubble, first, end_node, ground; float radius; };
+
+// Set 0 keeps its 80-byte environment. Z bit 0 caps sections, higher bits
+// select the level. W stores the float bits of y or squared XY radius.
+int ground_kind() { return env.mode_ground_mat.z >> 1; }
+float ground_level() { return intBitsToFloat(env.mode_ground_mat.w); }
+
+vec4 ground_normal(vec4 x) {
+    if (ground_kind() == 0) return vec4(0,1,0,0);
+    vec4 a = ground_kind() == 2 ? vec4(x.xy,0,0) : vec4(0,1,0,0);
+    return normalize(a - x*dot(a,x));
+}
+
+vec2 ground_coordinates(vec4 x) {
+    if (ground_kind() != 2) return x.xz;
+    float a2 = ground_level();
+    vec2 angles = atan(x.xz,x.yw);
+    if (x.y < 0. && abs(x.x) <= 3.e-7) angles.x = PI;
+    if (x.w < 0. && abs(x.z) <= 3.e-7) angles.y = PI;
+    return angles*sqrt(vec2(a2,1.0-a2));
+}
+
+bool cover_ground(TraceRegion region, vec4 p, vec4 d, float t, inout Hit h) {
+    vec4 x = p*cos(t) + d*sin(t);
+#ifdef GLOME_GROUND_HOLE
+    if (GLOME_GROUND_HOLE(x)) return false;
+#endif
+    vec2 uv = ground_coordinates(x)*region.radius*env.ground_uv_xform.xy + env.ground_uv_xform.zw;
+#ifndef GLOME_OPAQUE_TWO_SIDED
+    MaterialRecord ground = material_records[region.ground];
+    if (ground.alpha_cutoff > 0.0 && !covered(ground,uv)) return false;
+#endif
+    h.kind = 1; h.t = t; h.uv = uv;
+    return true;
+}
+
+void trace_ground(TraceRegion region, vec4 p, vec4 d, float lo, bool resumed, inout Hit h) {
+    if (ground_kind() == 0) {
+        float t = first_root(p.y,d.y,lo);
+        if (resumed && p.y == 0.0 && d.y != 0.0) t = PI;
+        if (t <= h.t) cover_ground(region,p,d,t,h);
+        return;
+    }
+    // A cos(k t) + B sin(k t) = C. Each phase family contributes at
+    // most one root inside a half-turn, plus a possible closed endpoint.
+    vec2 ab = vec2(p.y,d.y);
+    float c = ground_level(), k = 1.0;
+    if (ground_kind() == 2) {
+        float pp = dot(p.xy,p.xy), dd = dot(d.xy,d.xy);
+        ab = vec2(.5*(pp-dd),dot(p.xy,d.xy));
+        c -= .5*(pp+dd);
+        k = 2.0;
+    }
+    float amplitude = length(ab);
+    const float eps = 2.e-7;
+    if (amplitude < eps || abs(c) > amplitude + eps) return;
+    bool tangent = amplitude - abs(c) <= eps;
+    float phase = atan(ab.y,ab.x);
+    float delta = tangent ? (c < 0.0 ? PI : 0.0) : atan(sqrt(max(0.,(amplitude-c)*(amplitude+c))),c);
+    vec2 roots = vec2(phase-delta,phase+delta)/k;
+    // Preserve a root at the start exactly. Only the first interval owns
+    // the seam at pi. The final endpoint at 2 pi can have different coverage.
+    if (abs(ab.x-c) <= eps) roots = vec2(0.,tangent ? 0. : 2.*phase/k);
+    float period = TAU/k;
+    roots += ceil((lo-roots)/period)*period;
+    if (resumed) roots = mix(roots,roots+period,lessThanEqual(roots,vec2(0.)));
+    float a = min(roots.x,roots.y), b = max(roots.x,roots.y);
+    if (a <= h.t && cover_ground(region,p,d,a,h)) return;
+    if (!tangent && b <= h.t && cover_ground(region,p,d,b,h)) return;
+    if (a+period <= h.t) cover_ground(region,p,d,a+period,h);
+}
+
 Hit trace_interval(TraceRegion region, vec4 p, vec4 d, float lo, float hi, bool any_hit, int ignore, bool resumed) {
     Hit h = Hit(0,-1,hi,vec2(0),vec3(0));
-    float t_ground = first_root(p.y,d.y,lo);
-    // The first half already owns the seam. If it is a root, the remaining
-    // root is the closed endpoint of the circuit and can have different coverage.
-    if (resumed && p.y == 0.0 && d.y != 0.0) t_ground = PI;
-    if (region.ground >= 0 && t_ground <= hi
-#ifdef GLOME_GROUND_HOLE
-        && !GLOME_GROUND_HOLE(p*cos(t_ground) + d*sin(t_ground))
-#endif
-    ) {
-        vec2 uv = (p.xz*cos(t_ground) + d.xz*sin(t_ground))*region.radius*env.ground_uv_xform.xy + env.ground_uv_xform.zw;
-#ifndef GLOME_OPAQUE_TWO_SIDED
-        MaterialRecord ground = material_records[region.ground];
-        if (ground.alpha_cutoff <= 0.0 || covered(ground,uv))
-#endif
-        {
-            h.kind = 1; h.t = t_ground; h.uv = uv;
-            if (any_hit) return h;
-        }
-    }
+    if (region.ground >= 0) trace_ground(region,p,d,lo,resumed,h);
+    if (any_hit && h.kind != 0) return h;
 #ifdef GLOME_ANALYTIC_HIT
     if (region.bubble == 0) GLOME_ANALYTIC_HIT(p,d,lo,any_hit,h);
     if (any_hit && h.kind != 0) return h;
@@ -230,7 +284,7 @@ Hit trace_primary(vec4 p, vec4 d) {
     if (h.kind != 0) return h;
     int ground = env.mode_ground_mat.y;
 #ifndef GLOME_GROUND_HOLE
-    if (ground >= 0 && material_records[ground].alpha_cutoff <= 0.0) return h;
+    if (ground_kind() == 0 && ground >= 0 && material_records[ground].alpha_cutoff <= 0.0) return h;
 #endif
     h = trace_interval(-p,-d,0.0,PI,false,-1,true);
     h.t += PI;

@@ -17,7 +17,7 @@ public partial class S3Environment : Resource
     [Export] public float FogDensity { get; set; }
     [Export] public S3ShadingMode ShadingMode { get; set; }
     [Export] public bool EquatorialGroundEnabled { get; set; } = true;
-    /// <summary>The analytic equator closes a modelled slab with a soffit and aperture walls.</summary>
+    /// <summary>The analytic surface closes a modelled slab with a soffit and aperture walls.</summary>
     [Export] public bool GroundCapsSolid { get; set; }
     [Export] public StandardMaterial3D? GroundMaterial { get; set; }
 

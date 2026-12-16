@@ -10,7 +10,13 @@ All scene nodes live in the `Glome` namespace and inherit `Node3D`. Distances ar
 | Property | Type | Default | Notes |
 | --- | --- | --- | --- |
 | `Radius` | `double` | `1` | Curvature radius $R$ (m). Changing it triggers a rebake. For human-scale scenes, set around `10`–`32` (default `1` is smaller than default `1.65 m` eye height). |
-| `EquatorialGroundEnabled` | `bool` | `true` | Analytical ground at $p_y = 0$. Must also be enabled on `Environment`. |
+| `EquatorialGroundEnabled` | `bool` | `true` | Legacy switch for all analytical surfaces. Enable it on both the space and its `Environment`. |
+| `GroundShape` | `GroundKind` | `Equator` | Choose `Equator`, `SmallSphere` or `ProductTorus` per space. |
+| `SphereLatitudeDegrees` | `double` | `-30` | Latitude of the small sphere, strictly between −90° and 90°. Zero gives the equator. |
+| `TorusRadiusRatio` | `double` | `1` | Positive radius ratio XY / ZW. Equal radii give the Clifford torus. |
+| `GravityMode` | `S3GravityMode` | `MatchGround` | Match the surface, or select `Linear`, `ProductTorus` or `None` independently. |
+| `GravityStrength` | `double` | `9.81` | Signed acceleration in m/s² on the reference level. A negative value reverses the field. |
+| `GravityAxis` | `Vector4` | `(0,1,0,0)` | Nonzero up axis of the linear potential. Glome normalizes it when sampling the field. |
 | `Environment` | `S3Environment` | `new()` | Environment captured at bake time. |
 | `AutoStart` | `bool` | `true` | Automatically bakes and renders in `_Ready()`. Set before entering the tree. |
 | `RenderProgram` | `S3RenderProgram?` | `null` | Custom compute program read at startup. Leave empty for built-in rendering. |
@@ -28,6 +34,12 @@ All scene nodes live in the `Glome` namespace and inherit `Node3D`. Distances ar
 | `void RequestRebake()` | Schedules a rebake on the next process frame; any in-flight older bake is discarded. |
 | `protected virtual double ConstrainRadius(double value)` | Override to clamp proposed `Radius` values before assignment. |
 | `protected virtual void OnRadiusChanged()` | Hook invoked after `Radius` changes and before `RequestRebake()`. |
+
+### Comparing surfaces
+
+Run `addons/glome/Examples/SmallSphere.tscn` and `ProductTorus.tscn` with **F6**. Both place the gates on the same 20° meridian path. Walk sideways to see how the two surfaces diverge. The torus uses a radius ratio of $\tan 20^\circ$. Set it to `1` for equal circles. Use **Snap to Ground** to refit anchors after a change. Existing absolute chart angles and map altitudes stay relative to the equator.
+
+Changes to the surface and field request a rebake. Read `LastBake.Ground` and `LastBake.Gravity` together for the published values. The controller keeps the camera upright along the surface normal. Keep the head below the nearest focal level in the up direction, where normal lines meet. See [ground and gravity](/reference/core-math/#s3ground-and-s3gravity).
 
 ## S3Anchor3D
 
@@ -68,7 +80,7 @@ Establishes a local tangent chart frame and `Transform3D` inside that chart.
 
 ## S3Camera3D
 
-If no current `S3Camera3D` exists, automatic sessions render from `new WalkPose(S3Frame.Identity, 0).Eye(Radius, 1.65)` at `70°` vertical FOV.
+Without a current `S3Camera3D`, automatic sessions project the origin onto the selected ground and lift the eye by 1.65 m at a 70° vertical FOV.
 
 | Property | Type | Default | Notes |
 | --- | --- | --- | --- |
@@ -81,7 +93,7 @@ If no current `S3Camera3D` exists, automatic sessions render from `new WalkPose(
 
 ## S3CharacterController
 
-Automatically bound when it is the direct parent of the active `S3Camera3D`. Enters 6-DOF flight when equatorial ground is disabled.
+Automatically bound when it is the direct parent of the active `S3Camera3D`. Enters 6-DOF flight when analytical ground is disabled.
 
 | Property | Type | Default | Notes |
 | --- | --- | --- | --- |
@@ -95,6 +107,7 @@ Automatically bound when it is the direct parent of the active `S3Camera3D`. Ent
 | `CaptureMouseOnStart` | `bool` | `true` | Capture cursor on startup when default input is enabled |
 | `EnableDefaultInput` | `bool` | `true` | Built-in `WASD` / mouse look / `Esc` capture toggle |
 | `Flying` | `bool` | `false` | Read-only current flight state |
+| `Grounded` | `bool` | `false` | Read-only support state, including walkable decks |
 
 | Method | Behavior |
 | --- | --- |

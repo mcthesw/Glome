@@ -22,27 +22,23 @@ public partial class S3CharacterController : Node3D
     private S3Camera3D? _camera;
     private Input.MouseModeEnum? _previousMouseMode;
     public bool Flying => _motor?.Flying ?? false;
+    public bool Grounded => _motor?.Grounded ?? false;
 
-    private WalkPose Arrival(double radius, bool ground)
+    private WalkPose Arrival(double radius, bool enabled, S3Ground ground)
     {
         var authored = GlomeChart.At(this, radius);
-        if (!ground) return new(authored, 0);
-        // Walking follows the equator even when the authored transform has altitude or pitch.
-        var foot = authored.P.Reject(D4.Up);
-        var p = foot.Length > 1e-9 ? foot.Unit() : D4.Pole;
-        var back = authored.Back.Reject(D4.Up).Reject(p);
-        if (back.Length < 1e-9) back = -D4.Hodge(authored.Right, D4.Up, p);
-        back = back.Unit();
-        return new(new(-D4.Hodge(D4.Up, back, p), D4.Up, back, p),
-            Math.Asin(Math.Clamp(-authored.Back.Dot(D4.Up), -1, 1)));
+        if (!enabled) return new(authored, 0);
+        var foot = ground.FootFrame(authored);
+        var up = ground == S3Ground.Equator ? D4.Up : ground.Normal(authored.P);
+        return new(foot, Math.Asin(Math.Clamp(-authored.Back.Dot(up), -1, 1)));
     }
 
     internal S3Frame AuthoredEye(double radius)
     {
         var space = GlomeChart.SpaceOf(this);
-        bool ground = space?.EquatorialGroundEnabled != false && space?.Environment?.EquatorialGroundEnabled != false;
-        var pose = Arrival(radius, ground);
-        return ground ? pose.Eye(radius, EyeHeight) : pose.Ground;
+        bool enabled = space?.GroundEnabled != false;
+        var pose = Arrival(radius, enabled, space?.Ground ?? default);
+        return enabled ? pose.Eye(radius, EyeHeight) : pose.Ground;
     }
 
     internal void Bind(S3Camera3D camera, CapsuleWorld world)
@@ -52,7 +48,7 @@ public partial class S3CharacterController : Node3D
         if (_motor != null) _motor.SetWorld(world, profile);
         else
         {
-            _motor = new(world.Radius, Arrival(world.Radius, world.EquatorialGroundEnabled), profile, world);
+            _motor = new(world.Radius, Arrival(world.Radius, world.GroundEnabled, world.Ground), profile, world);
             if (CaptureMouseOnStart && EnableDefaultInput && DisplayServer.GetName() != "headless") Capture();
         }
         camera.DrivenEye = _motor.VisualCamera;

@@ -15,11 +15,13 @@ Types live in `Glome` unless noted as `Glome.Editor` or `Glome.Core`. [Custom ho
 | `FogColor` | `Color` | `new(0.28f, 0.32f, 0.38f)` | Target fog color |
 | `FogDensity` | `float` | `0` | Exponential fog density ($\text{m}^{-1}$); `0` disables fog |
 | `ShadingMode` | `S3ShadingMode` | `StandardLit` | `StandardLit` (0), `Unlit` (1), or `ClayClean` (2) |
-| `EquatorialGroundEnabled` | `bool` | `true` | Enables analytical ground at $p_y = 0$ when also enabled on `S3Space3D` |
-| `GroundCapsSolid` | `bool` | `false` | Fill the cut below the equatorial ground in the section view |
+| `EquatorialGroundEnabled` | `bool` | `true` | Enables the analytical surface selected on `S3Space3D` if the space also enables it |
+| `GroundCapsSolid` | `bool` | `false` | Use the ground as a boundary of a closed slab in the section view |
 | `GroundMaterial` | `StandardMaterial3D?` | `null` | Ground material; `null` renders the procedural grid |
 
 `EnvironmentBlock Capture(int groundMaterial)` linearizes colors, packs mode and ground index, and stores ground UV transform `(0.25 × Uv1Scale.XY, Uv1Offset.XY)`.
+
+For a direct `UpdateEnvironment` call, use `environment.Capture(index).WithGround(snapshot.Ground)` to preserve the shape. The built-in renderer and `GlomeBuffers.Pack` do this automatically. Alpha scissor affects optical coverage. Use `GlomeBakeOptions.GroundMask` together with the shader's aperture predicate for an opening a body can fall through.
 
 ## S3RenderProgram, ProgramBuffer, and GlomeStandardProgram
 

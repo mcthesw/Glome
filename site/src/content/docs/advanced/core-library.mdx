@@ -46,7 +46,7 @@ D4 point = quarter.P; // (1, 0, 0, 0)
 
 Create a query world with `new CapsuleWorld(radius, proxies)`. An `S3Capsule(radius, axisLength)` uses metres and takes the upper sphere centre as its pose. Use `Eye` and `Sole` to convert between eye and foot frames. `SweepCapsule` tests translation and rotation between two frames. `ResolveOverlap` handles an initially embedded capsule, and `FindFloor` returns walkable support beneath an oriented foot frame.
 
-`CharacterGround.StepUp` tests headroom, forward clearance and support before returning a new pose. Apply it only on success. For airborne motion, `S3Gravity.SampleAcceleration(position)` projects the chosen vertical onto the tangent space and returns acceleration in m/s².
+`CharacterGround.StepUp` tests headroom, forward clearance and support before returning a new pose. Apply it only on success. For airborne motion, use `world.Gravity.SampleAcceleration(position)` to obtain the local tangent acceleration in m/s². By default the field follows the selected ground. Pass a separate `gravity` to `CapsuleWorld` to override it.
 
 ## Building larger BVHs
 

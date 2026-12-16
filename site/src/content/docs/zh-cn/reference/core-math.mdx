@@ -32,7 +32,23 @@ description: "Glome.Core 双精度 S³ 标架、中心投影、球冠 BVH 求交
 | `OnEquator(polar, bearing)` | $p_y = 0$ 赤道地面上的标架（`0` 朝 `+Z`，$\pi/2$ 朝 `+X`；`polar == π` 精确为 `-D4.Pole`） |
 | `Orthonormalized()` | 重新正交归一化并以霍奇对偶重建 `Back` |
 
-- `WalkPose(S3Frame Ground, double Pitch, double Elevation = 0)`：`Eye(radius, eyeHeight)` 沿 `D4.Up` 抬升 `(Elevation + eyeHeight) / radius` 并应用俯仰；`LookingAt(...)` 朝向目标点。
+`WalkPose.Eye(radius, eyeHeight)` 先沿 `Ground.Up` 抬升 `(Elevation + eyeHeight) / radius`，再应用俯仰角。`WalkPose.LookingAt` 使用相同的局部向上方向。
+
+## S3Ground 与 S3Gravity
+
+给 `BakedGeometry` 与 `CapsuleWorld` 传入同一份 `ground`，后者还可以独立指定 `gravity`。两者默认都使用赤道。`GroundEnabled` 表示旧开关对当前地面的生效状态。
+
+| 地面 | 等值面 | 匹配的单位质量势能 |
+| --- | --- | --- |
+| `S3Ground.Equator` | $y=0$ | $gRy$ |
+| `S3Ground.SmallSphere(λ)` | $y=\sin\lambda$ | $gR(y-\sin\lambda)/\cos\lambda$ |
+| `S3Ground.ProductTorus(a/b)` | $x^2+y^2=a^2$，$a^2+b^2=1$ | $gR(x^2+y^2-a^2)/(2ab)$ |
+
+`S3Gravity.ForGround(ground, g)` 以所选地面为零势面，面上的加速度等于单位法线乘以 $-g$。独立的线性势模式使用指定的向上轴，独立的环面势模式以等半径环面为参考。`SpecificPotential(p, R)` 返回单位质量势能（m²/s²），`SampleAcceleration(p)` 返回它在球面上的负梯度（m/s²）。`Integrate(frame, ref velocity, seconds, R)` 先后施加两次半步加速度，在中间沿大圆移动并平行移动速度向量。碰撞需要另行查询。
+
+`Project(p)` 返回最近的足点，`Normal(p)` 给出局部向上方向，`HeightAngle(p) * R` 是带符号的米制高度。在球面的两极或环面的两条焦圆上，匹配重力为零，足点也不唯一，此时投影会选用固定参考方向。身体和相机的高度应保持在 `MinHeightAngle` 和 `MaxHeightAngle` 分别乘以 $R$ 所界定的区间内。
+
+用 `ground.FootFrame(authored)` 得到起步标架。`Advance(frame, unitHeading, metres / R)` 沿地表的内禀测地线行走。环面上两个坐标圆的周长分别是 $2\pi Ra$ 和 $2\pi Rb$。空间光线仍沿大圆传播。`ThroatSide.GroundSection(ground)` 的圆形步行截面和步行时的 `CrossBoundary` 仅适用于赤道。
 
 ## S3ChartMath
 
@@ -52,14 +68,14 @@ description: "Glome.Core 双精度 S³ 标架、中心投影、球冠 BVH 求交
 - `CapBvhBuilder.Build(triangles)`（及带 `IList<T> owners` 重载）构建展平 `CapNode[]` 树并原地重排三角形与归属列表。
 - `BakedGeometry.Trace(ray, bruteForce = false, lo = RayStart, hi = null, ignoredTriangle = -1, filter = null, includeEquator = true)`：
   - `RayStart = 1e-5` 弧度，返回 `RayHit(HitKind, Triangle, T, Uv)`。
-  - 启用地面且未设 `groundMask` 时默认 `hi = π`，否则 `2π`。
+  - 仅在查询包含完整、不透明的赤道地面时默认 `hi = π`，其他情况为 `2π`。旧参数 `includeEquator` 控制所有地面形状。
   - 角距离相等时三角形优先于地面，三角形间取较小索引。
 
 ## CapsuleWorld 与 EquatorialCharacter
 
 - `CollisionProxy(chart, radius, transform, halfExtents, ProxyShape, walkableTop = false)` 表示投影后的实体 `Box` 或 `Cylinder`（`walkableTop` 将局部 `+Y` 标为可走台面）。
 - `CapsuleWorld`：提供 `Radius`、`EquatorialGroundEnabled`、`ProxyCount`、`HasElevation`、`SupportHeight(ground, ceiling)`、`ReplaceProxy(id, proxy)`、`SweepSphere(ray, arc, bodyRadius, out first, out normal)`、`ClearPlacement` 与分步滑移 `Move`（子弧 $\le 0.18\text{ rad}$）。
-- `EquatorialCharacter(radius, arrival, BodyProfile, collision)`：管理步行/飞行（`Flying`、`Camera`、`Pitch`）、`SetWorld`、`Visit`、`ToggleFlight`、`FlyTo`、`ClearPlacement`、`Look`（步行俯仰限幅 `[-1.54, 1.54]` rad）与 `Move`。可走台面支持 `0.45 m` 上台阶与 `9.81 m/s²` 重力；即使水平输入为零也应传入 `seconds` 以驱动下落积分。
+`EquatorialCharacter` 沿用原来的名字，支持三种地面。可上 0.45 m 高的台阶，步行俯仰角限制在 `[-1.54, 1.54]` 弧度内。即使没有水平输入，也要向 `Move` 传入 `seconds`，让失去支撑的角色跟随本世界的重力场运动。
 
 ## S3AcousticPath
 

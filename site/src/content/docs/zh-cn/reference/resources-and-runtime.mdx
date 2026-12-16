@@ -15,11 +15,13 @@ description: "S3Environment、S3RenderProgram、GlomeBaker、GlomeBuffers、Glom
 | `FogColor` | `Color` | `new(0.28f, 0.32f, 0.38f)` | 距离雾颜色 |
 | `FogDensity` | `float` | `0` | 每米指数雾密度（`0` 关闭） |
 | `ShadingMode` | `S3ShadingMode` | `StandardLit` | `StandardLit`（0）、`Unlit`（1）或 `ClayClean`（2） |
-| `EquatorialGroundEnabled` | `bool` | `true` | 启用 $p_y = 0$ 解析赤道地面（须同时在 `S3Space3D` 启用） |
-| `GroundCapsSolid` | `bool` | `false` | 剖面视图是否填充赤道地面下方的切面 |
+| `EquatorialGroundEnabled` | `bool` | `true` | 启用 `S3Space3D` 所选的解析地面，须同时打开空间上的开关 |
+| `GroundCapsSolid` | `bool` | `false` | 在剖面视图中将地面作为封闭楼板的边界 |
 | `GroundMaterial` | `StandardMaterial3D?` | `null` | 地面材质；留空时绘制程序化网格 |
 
 `EnvironmentBlock Capture(int groundMaterial)` 将颜色线性化，打包着色模式、地面索引与地面 UV 变换 `(0.25 × Uv1Scale.XY, Uv1Offset.XY)`。
+
+直接调用 `UpdateEnvironment` 时，用 `environment.Capture(index).WithGround(snapshot.Ground)` 保留地面形状。内置渲染器和 `GlomeBuffers.Pack` 会自动处理。透明裁切只影响光线覆盖。要让角色也能落入开孔，请将 `GlomeBakeOptions.GroundMask` 与着色器的开孔判定配套使用。
 
 ## S3RenderProgram、ProgramBuffer 与 GlomeStandardProgram
 

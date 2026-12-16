@@ -46,7 +46,7 @@ internal sealed partial class GlomeEditorSession
             else if (_bake != null) SetView(GlomeAuthoring.Opposite(_view), -_pivot);
         });
         int levelItem = popup.ItemCount;
-        Add("Level Horizon", () => SetView(GlomeAuthoring.Level(_view), null));
+        Add("Level Horizon", () => SetView(GlomeAuthoring.Level(_view, ViewGround), null));
         popup.AddSeparator();
         AddBookmarks(popup);
         int cameraItems = popup.ItemCount;
@@ -90,9 +90,8 @@ internal sealed partial class GlomeEditorSession
     // Decompose without changing the view's local orientation (including roll at -P).
     private void SetExact(S3Frame view)
     {
-        var vertical = D4.Up.Reject(view.P);
-        polar = vertical.Length < 0.126;
-        _pitch = polar ? 0 : Math.Asin(Math.Clamp(-view.Back.Dot(vertical.Unit()), -1, 1));
+        polar = PoleProximity(view.P) > .992;
+        _pitch = polar ? 0 : Math.Asin(Math.Clamp(-view.Back.Dot(ViewGround.Normal(view.P)), -1, 1));
         _horizon = view.Pitch(-_pitch);
     }
 

@@ -12,6 +12,8 @@ An $S^3$ non-Euclidean geometry engine for Godot 4.8 (.NET, Vulkan compute).
 
 Installation, quick start, authoring guides, and the Set 0 compute ABI reference live on the documentation site: **[glome.sworld.club](https://glome.sworld.club/)** ([中文文档](https://glome.sworld.club/zh-cn/)).
 
+Run [Minimal](addons/glome/Examples/Minimal.tscn), [SmallSphere](addons/glome/Examples/SmallSphere.tscn) or [ProductTorus](addons/glome/Examples/ProductTorus.tscn) with F6. Walk sideways to follow the surface. Set **Torus Radius Ratio** to `1` for the Clifford torus. Each `S3Space3D` has its own ground and gravity settings.
+
 <p align="center">
   <img src="docs/media/glome-three-layers.webp" alt="Minimal.tscn rendered with StandardLit, grade.gdshader post-processing, and cel.glsl custom compute shader" width="720" />
   <br />

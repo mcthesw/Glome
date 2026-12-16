@@ -59,8 +59,10 @@ float grid_coverage(vec2 arcs, float spacing, float half_width, float pixel_metr
 
 vec3 ground_grid(vec4 x, float pixel_arc, float incidence, vec3 base, bool clay) {
     float radius = camera.lens.x;
-    vec2 arcs = asin(clamp(x.xz,-1.0,1.0))*radius;
-    // Project the ray cone onto the equator, independent of the material UV scale.
+    float scale = ground_kind() == 1 ? sqrt(max(1e-10,1.-x.y*x.y)) : 1.;
+    vec2 arcs = ground_kind() == 2 ? ground_coordinates(x)*radius
+        : asin(clamp(x.xz/scale,-1.0,1.0))*(radius*scale);
+    // Project the ray cone onto the surface, independent of the material UV scale.
     // sin(t) in pixel_arc also models the convergence of rays near the antipode.
     float pixel_metres = max(1e-4,pixel_arc*radius/max(1e-6,incidence));
     float minor = grid_coverage(arcs,1.0,0.027,pixel_metres);
@@ -74,7 +76,7 @@ vec3 ground_grid(vec4 x, float pixel_arc, float incidence, vec3 base, bool clay)
 
     // Distance to the nearer pole of the equator. The warm and cool rings
     // distinguish the origin from its antipode without a seam at x.w == 0.
-    float pole_distance = atan(length(x.xz),abs(x.w))*radius;
+    float pole_distance = ground_kind() == 2 ? length(arcs) : atan(length(x.xz),abs(x.w))*radius*scale;
     float ring_radius = min(2.0,0.25*radius);
     float ring_width = min(0.18,0.15*ring_radius);
     float ring_distance = abs(pole_distance-ring_radius);
@@ -90,7 +92,7 @@ vec3 standard_view(PrimaryRay ray) {
     if (h.kind == 0) return to_display(geodesic_fog(env.background.rgb,h.t));
     vec4 x = normalize(ray.p*cos(h.t)+d*sin(h.t));
     vec4 incoming = d*cos(h.t)-ray.p*sin(h.t);
-    vec4 geometric = vec4(0,1,0,0), n = geometric;
+    vec4 geometric, n;
     float pixel_arc = primary_footprint(ray,h.t);
     int material = env.mode_ground_mat.y;
     float footprint;
@@ -101,18 +103,20 @@ vec3 standard_view(PrimaryRay ray) {
         n = smooth_normal(tri,h.weights,x);
         footprint = uv_footprint(tri,x,h.uv,pixel_arc/max(0.01,abs(dot(geometric,incoming))));
     } else {
-        footprint = pixel_arc*camera.lens.x*max(abs(env.ground_uv_xform.x),abs(env.ground_uv_xform.y))/max(0.01,abs(incoming.y));
+        geometric = ground_normal(x);
+        n = geometric;
+        footprint = pixel_arc*camera.lens.x*max(abs(env.ground_uv_xform.x),abs(env.ground_uv_xform.y))/max(0.01,abs(dot(incoming,n)));
     }
     if (dot(geometric,incoming) > 0.0) geometric = -geometric;
     if (dot(n,geometric) < 0.0) n = -n;
     if (env.mode_ground_mat.x == 2) {
         if (h.kind == 1)
-            return ground_grid(x,pixel_arc,abs(incoming.y),vec3(0.57,0.59,0.59),true);
+            return ground_grid(x,pixel_arc,abs(dot(incoming,n)),vec3(0.57,0.59,0.59),true);
         return vec3(0.76,0.75,0.72)*(0.40+0.14*n.y+0.44*max(0.0,dot(n,vec4(0.48,0.8,0.36,0))));
     }
     MaterialRecord m = material_records[material];
     vec3 albedo = h.kind == 1 && m.albedo_ref == NO_TEXTURE
-        ? ground_grid(x,pixel_arc,abs(incoming.y),m.base_color.rgb,false)
+        ? ground_grid(x,pixel_arc,abs(dot(incoming,n)),m.base_color.rgb,false)
         : material_sample(m,h.uv,footprint).rgb;
     vec3 color = env.mode_ground_mat.x == 1 || (m.flags & 1u) != 0u ? albedo :
         illuminate(m,albedo,x,n,geometric,-incoming,h.id);

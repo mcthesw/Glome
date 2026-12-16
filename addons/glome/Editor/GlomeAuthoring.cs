@@ -71,8 +71,9 @@ internal static class GlomeAuthoring
 
     internal static S3Frame Opposite(S3Frame f) => new(-f.Right, -f.Up, -f.Back, -f.P);
 
-    internal static S3Frame Ground(S3Frame f)
+    internal static S3Frame Ground(S3Frame f, S3Ground ground = default)
     {
+        if (ground != S3Ground.Equator) return ground.FootFrame(f);
         // At a geographic pole every meridian reaches ground at the same distance.
         double latitude = Math.Asin(Math.Clamp(f.P.Y, -1, 1));
         var south = (-D4.Up * Math.Sign(latitude)).Reject(f.P);
@@ -80,11 +81,9 @@ internal static class GlomeAuthoring
         return f.Travel(south.Length > 1e-10 ? south.Unit() : -f.Back, Math.Abs(latitude));
     }
 
-    internal static S3Frame Level(S3Frame f)
+    internal static S3Frame Level(S3Frame f, S3Ground ground = default)
     {
-        var up = D4.Up.Reject(f.P);
-        if (up.Length < 1e-10) up = D4.Pole.Reject(f.P);
-        up = up.Unit();
+        var up = ground.Normal(f.P);
         var back = f.Back.Reject(up);
         if (back.Length < 1e-10) back = -D4.Hodge(f.Right, up, f.P);
         back = back.Unit();

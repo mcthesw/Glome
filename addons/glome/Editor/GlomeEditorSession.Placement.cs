@@ -81,7 +81,7 @@ internal sealed partial class GlomeEditorSession
         var from = _horizon;
         var axis = point.Reject(from.P);
         var frame = from.Travel(axis.Length > 1e-12 ? axis.Unit() : from.Right,from.P.AngleTo(point));
-        SetView(GlomeAuthoring.Focus(GlomeAuthoring.Level(frame),_space!.Radius,0,lens),point);
+        SetView(GlomeAuthoring.Focus(GlomeAuthoring.Level(frame, ViewGround),_space!.Radius,0,lens),point);
     }
 
     private D4? hoverPoint;

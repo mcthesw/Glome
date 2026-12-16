@@ -32,7 +32,23 @@ description: "Double-precision Glome.Core types for S³ frames, central projecti
 | `OnEquator(polar, bearing)` | Frame on $p_y = 0$ (`0` → `+Z`, $\pi/2$ → `+X`; `polar == π` yields `-D4.Pole`) |
 | `Orthonormalized()` | Gram–Schmidt cleanup restoring `Back` via oriented Hodge dual |
 
-- `WalkPose(S3Frame Ground, double Pitch, double Elevation = 0)`: `Eye(radius, eyeHeight)` lifts vertically by `(Elevation + eyeHeight) / radius` along `D4.Up` and applies `Pitch`; `LookingAt(...)` aims at a target point.
+`WalkPose.Eye(radius, eyeHeight)` travels along `Ground.Up` by `(Elevation + eyeHeight) / radius` before applying pitch. `WalkPose.LookingAt` uses the same local vertical.
+
+## S3Ground and S3Gravity
+
+Pass the same `ground` to `BakedGeometry` and `CapsuleWorld`. The latter accepts an independent `gravity`. Both constructors still default to the equator. `GroundEnabled` reflects the legacy switch for all shapes.
+
+| Ground | Level set | Matched specific potential |
+| --- | --- | --- |
+| `S3Ground.Equator` | $y=0$ | $gRy$ |
+| `S3Ground.SmallSphere(λ)` | $y=\sin\lambda$ | $gR(y-\sin\lambda)/\cos\lambda$ |
+| `S3Ground.ProductTorus(a/b)` | $x^2+y^2=a^2$, $a^2+b^2=1$ | $gR(x^2+y^2-a^2)/(2ab)$ |
+
+`S3Gravity.ForGround(ground, g)` sets zero potential on the chosen surface and acceleration to $-g$ times its unit normal. The independent linear mode uses the specified up axis, and independent torus mode uses the equal-radius reference. `SpecificPotential(p, R)` returns m²/s². `SampleAcceleration(p)` returns the negative intrinsic gradient in m/s². `Integrate(frame, ref velocity, seconds, R)` transports a free body and its velocity between two half kicks. Collision remains a separate query.
+
+`Project(p)` finds the nearest foot, `Normal(p)` is local up and `HeightAngle(p) * R` is signed height in metres. At a sphere pole or either focal circle of the torus, the matched field vanishes and the foot is ambiguous. Projection picks a fixed reference meridian there. Keep the body and camera within `MinHeightAngle` and `MaxHeightAngle` times $R$.
+
+Start a walker with `ground.FootFrame(authored)`. `Advance(frame, unitHeading, metres / R)` follows the induced surface metric. The two torus circles have circumferences $2\pi Ra$ and $2\pi Rb$. Ambient rays still follow great circles. The circular walking section in `ThroatSide.GroundSection(ground)` and walking `CrossBoundary` support equators only.
 
 ## S3ChartMath
 
@@ -52,14 +68,14 @@ description: "Double-precision Glome.Core types for S³ frames, central projecti
 - `CapBvhBuilder.Build(triangles)` (and overload with `IList<T> owners`) builds a flattened `CapNode[]` tree and permutes triangles (and owners) in place.
 - `BakedGeometry.Trace(ray, bruteForce = false, lo = RayStart, hi = null, ignoredTriangle = -1, filter = null, includeEquator = true)`:
   - `RayStart = 1e-5` rad; returns `RayHit(HitKind, Triangle, T, Uv)`.
-  - Default `hi` is $\pi$ when equatorial ground is enabled without `groundMask`, otherwise $2\pi$.
+  - Only an included, opaque, unmasked equator defaults to $\pi$. Other queries default to $2\pi$. The legacy `includeEquator` flag controls every shape.
   - Equal-angle ties prefer triangles over ground, then lower triangle index.
 
 ## CapsuleWorld and EquatorialCharacter
 
 - `CollisionProxy(chart, radius, transform, halfExtents, ProxyShape, walkableTop = false)` represents a projected solid `Box` or `Cylinder` (`walkableTop` enables support on local `+Y`).
 - `CapsuleWorld`: exposes `Radius`, `EquatorialGroundEnabled`, `ProxyCount`, `HasElevation`, `SupportHeight(ground, ceiling)`, `ReplaceProxy(id, proxy)`, `SweepSphere(ray, arc, bodyRadius, out first, out normal)`, `ClearPlacement`, and sliding `Move` (subarcs $\le 0.18\text{ rad}$).
-- `EquatorialCharacter(radius, arrival, BodyProfile, collision)`: tracks walking/flight (`Flying`, `Camera`, `Pitch`), `SetWorld`, `Visit`, `ToggleFlight`, `FlyTo`, `ClearPlacement`, `Look` (walking pitch clamped to `[-1.54, 1.54]` rad), and `Move`. Walkable decks use `0.45 m` step-up and `9.81 m/s²` gravity; pass elapsed `seconds` to `Move` even with zero horizontal input so falling integrates smoothly.
+`EquatorialCharacter` retains its existing name for all three ground shapes. It supports a 0.45 m step up and clamps walking pitch to `[-1.54, 1.54]` radians. Supply elapsed `seconds` to `Move` even at rest so unsupported bodies follow the world's field.
 
 ## S3AcousticPath
 

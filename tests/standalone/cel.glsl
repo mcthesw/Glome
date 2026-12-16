@@ -14,7 +14,7 @@ vec3 illustration(vec4 direction) {
     if (hit.kind == 0) return paper;
     vec4 point = normalize(camera.pos * cos(hit.t) + direction * sin(hit.t));
     vec4 incoming = direction * cos(hit.t) - camera.pos * sin(hit.t);
-    vec4 normal = vec4(0, 1, 0, 0);
+    vec4 normal = hit.kind == 1 ? ground_normal(point) : vec4(0);
     vec4 geometric = normal;
     int id = env.mode_ground_mat.y;
     if (hit.kind == 2) {

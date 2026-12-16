@@ -29,6 +29,17 @@ public struct EnvironmentBlock
     public Vector4 Background, AmbientEnergy, FogDensity;
     public Vector4I ModeGroundMaterial;
     public Vector4 GroundUvTransform;
+
+    // Reuse the reserved lanes so existing Set 0 layouts and the zero-valued
+    // equator descriptor stay byte-compatible. Z bit 0 is the section cap flag.
+    public readonly EnvironmentBlock WithGround(S3Ground ground)
+    {
+        var copy = this;
+        copy.ModeGroundMaterial.Z = (ModeGroundMaterial.Z & 1) | ((int)ground.Kind << 1);
+        double level = ground.IsTorus ? ground.Sin * ground.Sin : ground.Sin;
+        copy.ModeGroundMaterial.W = BitConverter.SingleToInt32Bits((float)level);
+        return copy;
+    }
 }
 
 [StructLayout(LayoutKind.Sequential, Pack = 4)]
@@ -167,7 +178,7 @@ public sealed record GlomeBuffers(byte[] Triangles, byte[] Nodes, byte[] Materia
     {
         if (materials.Length == 0 || banks.Length > 4) throw new ArgumentException("Invalid material table or bank count.");
         var (triangles, nodes) = prepared ?? PackGeometry(geometry, source);
-        return new(triangles, nodes, MemoryMarshal.AsBytes(materials.AsSpan()).ToArray(), lights, environment, banks);
+        return new(triangles, nodes, MemoryMarshal.AsBytes(materials.AsSpan()).ToArray(), lights, environment.WithGround(geometry.Ground), banks);
     }
 
     private static (byte[] Faces, byte[] Nodes) PackGeometry(BakedGeometry geometry, GeodesicTriangle[] source)

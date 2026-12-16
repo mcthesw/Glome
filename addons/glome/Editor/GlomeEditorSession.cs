@@ -88,15 +88,19 @@ internal sealed partial class GlomeEditorSession : IDisposable
         set => Aim(value, -value.Back);
     }
 
+    private S3Ground ViewGround => _bake?.Ground ?? S3Ground.Equator;
+    private double PoleProximity(D4 p) => ViewGround.IsTorus
+        ? Math.Max(double.Hypot(p.X, p.Y), double.Hypot(p.Z, p.W)) : Math.Abs(p.Y);
+
     private void Aim(S3Frame transported, D4 gaze)
     {
         var p = transported.P.Unit();
-        double latitude = Math.Abs(p.Y);
+        double latitude = PoleProximity(p);
         if (latitude > .992) polar = true;
         var up = transported.Up.Reject(p).Unit();
         if (latitude <= .992)
         {
-            var target = D4.Up.Reject(p).Unit();
+            var target = ViewGround.Normal(p);
             double separation = up.AngleTo(target);
             if (!polar || separation < 1e-8) up = target;
             else

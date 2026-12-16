@@ -74,7 +74,9 @@ The `Lights` SSBO begins with a 16-byte `uvec4 light_counts` header (`Directiona
 
 <AbiRecordDiagram record="EnvironmentBlock" />
 
-Colors are linear RGB. `fog_density.w` is density per metre. `mode_ground_mat.xy` holds `(shadingMode, groundMaterialIndex)` (`< 0` disables equatorial ground). `ground_uv_xform` packs UV scale XY and offset ZW.
+Colors are linear RGB. `fog_density.w` is density per metre. `mode_ground_mat.xy` holds `(shadingMode, groundMaterialIndex)`. A negative index disables the surface. In Z, bit 0 caps sections and the higher bits store `GroundKind`. W contains float bits for the sphere's Y coordinate or the torus's squared XY radius. Existing equatorial descriptors use zero for both the kind and level.
+
+`ground_uv_xform` packs scale XY and offset ZW. Before this transform, spheres use XZ times the world radius. The torus uses arc distances from the positive Y and W axes, wrapping at half a circle. Use `ground_normal(x)` for the local normal at a unit ground hit.
 
 ## Material and traversal flags
 
@@ -134,7 +136,7 @@ Include in this order:
 | `float uv_footprint(Triangle tri, vec4 x, vec2 uv, float angular)` | Estimated UV footprint for mip selection |
 | `vec4 bump_from_uv(Triangle tri, vec4 x, vec4 n, vec2 uv, vec2 dh)` | Perturb tangent normal from UV height derivatives |
 | `vec4 smooth_normal(Triangle tri, vec3 weights, vec4 x)` | Interpolated tangent normal (falls back to `tri.plane`) |
-| `Hit trace_primary(vec4 p, vec4 d)` | Trace `[RAY_MIN, π]`; if floorless and missed, continues from `(-p, -d)` up to `2π` |
+| `Hit trace_primary(vec4 p, vec4 d)` | On a miss in `[RAY_MIN, π]`, continue from `(-p, -d)` to `2π` unless the ground is an opaque equator without holes. |
 
 ### glome_lighting.glslinc
 
@@ -152,7 +154,7 @@ Define before `#include "glome_intersections.glslinc"`. `trace` runs them in thi
 | Hook | Call site |
 | --- | --- |
 | `GLOME_VIEWPORT` | The editor’s `viewport` variant reads a 224-byte projection buffer at Set 0 binding 15. The runtime `base` variant still uses only bindings 0 through 14. |
-| `GLOME_GROUND_HOLE(x)` | On equatorial crossing before ground coverage; return `true` to open a hole (pair with CPU `GroundMask(x) = !hole(x)`). |
+| `GLOME_GROUND_HOLE(x)` | Return `true` to skip this crossing. Each later root gets its own mask and alpha test. Pair with CPU `GroundMask(x) = !hole(x)`. |
 | `GLOME_OPAQUE_TWO_SIDED` | Skips ground alpha coverage, triangle face culling, and triangle alpha coverage. |
 | `GLOME_ANALYTIC_HIT(p,d,lo,any_hit,h)` | Between ground and BVH; update `h` respecting `[lo, h.t]` and `any_hit`. |
 | `GLOME_EXCLUDE_CANDIDATE(j)` | After triangle containment, before depth/cull/cutout checks; return `true` to skip triangle `j`. |

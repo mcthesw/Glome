@@ -69,7 +69,7 @@ public static class GlomeEditorViews
         {
             var env = S3Environment.CaptureOrDefault(space.Environment, snapshot.Environment.ModeGroundMaterial.Y);
             env.ModeGroundMaterial.X = (int)mode;
-            return env;
+            return env.WithGround(snapshot.Ground);
         }
 
         public bool TryApplyChange(S3Space3D space, GlomeEditorView view, GlomeViewChange change, GlomeComputeRenderer renderer)

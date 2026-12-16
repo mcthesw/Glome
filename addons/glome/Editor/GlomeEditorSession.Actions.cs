@@ -26,7 +26,7 @@ internal sealed partial class GlomeEditorSession
             if (id == 0)
             {
                 var ahead = _view.Travel(-_view.Back, System.Math.Min(4.85 / _space.Radius, 0.4 * System.Math.PI));
-                var here = GlomeAuthoring.Level(GlomeAuthoring.Ground(ahead));
+                var here = GlomeAuthoring.Level(GlomeAuthoring.Ground(ahead, _bake.Ground), _bake.Ground);
                 var node = new S3Anchor3D { Name = "Anchor", ChartPlacement = S3Anchor3D.PlacementMode.Origin,
                     RelativeSpin = S3ChartMath.Encode(here) };
                 InsertAnchor("New S³ anchor here", _space, node, [node]);
@@ -41,7 +41,7 @@ internal sealed partial class GlomeEditorSession
                 else
                 {
                     var from = Pivot(anchor);
-                    var to = id == 2 ? GlomeAuthoring.Ground(from) : GlomeAuthoring.FaceOrigin(from);
+                    var to = id == 2 ? GlomeAuthoring.Ground(from, _bake.Ground) : GlomeAuthoring.FaceOrigin(from);
                     if (to != from) CommitSpin(id == 2 ? "Snap S³ anchor to ground" : "Face origin",
                         anchor, GlomeAuthoring.Between(from, to));
                 }

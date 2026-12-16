@@ -1,0 +1,52 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/glome/Runtime/S3Space3D.cs" id="1"]
+[ext_resource type="Script" path="res://addons/glome/Rendering/S3Environment.cs" id="2"]
+[ext_resource type="PackedScene" path="res://addons/glome/Examples/Meridian.tscn" id="3"]
+[ext_resource type="Script" path="res://addons/glome/Runtime/S3CharacterController.cs" id="4"]
+[ext_resource type="Script" path="res://addons/glome/Runtime/S3Camera3D.cs" id="5"]
+
+[sub_resource type="Resource" id="Sky"]
+script = ExtResource("2")
+BackgroundColor = Color(0.52, 0.65, 0.71, 1)
+AmbientColor = Color(0.83, 0.9, 1, 1)
+AmbientEnergy = 0.52
+FogColor = Color(0.72, 0.81, 0.84, 1)
+FogDensity = 0.034
+
+[node name="SmallSphere" type="Node3D"]
+script = ExtResource("1")
+Radius = 14.0
+GroundShape = 1
+SphereLatitudeDegrees = 20.0
+Environment = SubResource("Sky")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation = Vector3(-0.95, -0.6, 0)
+light_color = Color(1, 0.89, 0.69, 1)
+light_energy = 1.65
+shadow_enabled = true
+
+[node name="Gate1" parent="." instance=ExtResource("3")]
+ChartPlacement = 6
+PolarDegrees = 20.0
+BearingDegrees = 180.0
+ElevationDegrees = 20.0
+
+[node name="Gate2" parent="." instance=ExtResource("3")]
+ChartPlacement = 6
+PolarDegrees = 49.0
+BearingDegrees = 180.0
+ElevationDegrees = 20.0
+
+[node name="Gate3" parent="." instance=ExtResource("3")]
+ChartPlacement = 6
+PolarDegrees = 94.0
+BearingDegrees = 180.0
+ElevationDegrees = 20.0
+
+[node name="Walker" type="Node3D" parent="."]
+script = ExtResource("4")
+
+[node name="Eye" type="Node3D" parent="Walker"]
+script = ExtResource("5")

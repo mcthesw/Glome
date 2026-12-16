@@ -44,7 +44,7 @@ internal sealed partial class GlomeEditorSession
         var c = camera["pivot"].AsFloat64Array();
         if (h.Length != 16 || c.Length != 4) return;
         _horizon = ReadFrame(h);
-        polar = Math.Abs(_horizon.P.Y) > .992;
+        polar = PoleProximity(_horizon.P) > .992;
         _pitch = camera["pitch"].AsDouble();
         _pivot = new(c[0], c[1], c[2], c[3]);
         _pivotDist = camera["pivotDist"].AsDouble();

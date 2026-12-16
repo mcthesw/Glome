@@ -45,7 +45,8 @@ public static partial class GlomeBaker
     private static readonly StringName NonSolidGroupName = NonSolidGroup;
 
     private sealed record BakeInputs(double Radius, MeshSurface[] Surfaces, CollisionShapeAdapter.Input[] Proxies,
-        SurfaceTag Ground, EnvironmentBlock Environment, GlomeMaterials? Materials, GlomeLight[] Lights, bool TrackOwners);
+        SurfaceTag Ground, S3Ground Level, S3Gravity Gravity, EnvironmentBlock Environment,
+        GlomeMaterials? Materials, GlomeLight[] Lights, bool TrackOwners);
 
     internal sealed record MeshSurface(Vector3[] Vertices, Vector3[] Normals, Vector2[] Uvs, int[] Indices,
         S3Frame Frame, Transform3D Pose, Vector3 UvScale, Vector3 UvOffset, SurfaceTag Tag, bool Strip, int OwnerIndex, int SurfaceIndex)
@@ -139,15 +140,16 @@ public static partial class GlomeBaker
         await VisitChart(space, null, S3Frame.Identity, Transform3D.Identity, space.Visible);
         var env = space.Environment ?? new S3Environment();
         if (sources.Meshes != null) sources.GroundMaterialId = env.GroundMaterial?.GetInstanceId() ?? 0;
-        var ground = env.GroundMaterial != null && space.EquatorialGroundEnabled && env.EquatorialGroundEnabled
+        var ground = env.GroundMaterial != null && space.GroundEnabled
             ? resolve(env.GroundMaterial) : new SurfaceTag(0, 0);
-        var environment = env.Capture(space.EquatorialGroundEnabled ? ground.Material : -1);
+        var level = space.Ground;
+        var environment = env.Capture(space.EquatorialGroundEnabled ? ground.Material : -1).WithGround(level);
         if (options.Timings is { } timing)
             timing.Extract += GlomeBakeTimings.Since(start) - (timing.Texture - priorTexture);
         start = Stopwatch.GetTimestamp();
         var materials = native?.Finish();
         if (native != null && options.Timings is { } texture) texture.Texture += GlomeBakeTimings.Since(start);
-        return (new(radius, surfaces.ToArray(), proxies.ToArray(), ground, environment, materials,
+        return (new(radius, surfaces.ToArray(), proxies.ToArray(), ground, level, space.Gravity, environment, materials,
             lights.ToArray(), options.IncludeOwners || options.CaptureAuthoringSources), sources);
 
         async ValueTask VisitChart(Node root, S3Anchor3D? owner, S3Frame frame, Transform3D transform, bool visible)
@@ -298,8 +300,12 @@ public static partial class GlomeBaker
         var ground = inputs.Ground;
         var materials = inputs.Materials;
         var geometry = new BakedGeometry(inputs.Radius, faces, nodes, floor, materials == null ? null : materials.Covers,
-            new(uv.X, uv.Y), new(uv.Z, uv.W), (ground.Traversal & TraversalFlags.Cutout) != 0 ? ground.Material : -1, groundMask);
-        return new(geometry, collision ?? new(inputs.Radius, proxies, floor, coversGround: groundMask), indices);
+            new(uv.X, uv.Y), new(uv.Z, uv.W), (ground.Traversal & TraversalFlags.Cutout) != 0 ? ground.Material : -1,
+            groundMask, inputs.Level);
+        collision ??= new(inputs.Radius, proxies, floor, coversGround: groundMask, ground: inputs.Level, gravity: inputs.Gravity);
+        if (collision.Ground != inputs.Level || collision.Gravity != inputs.Gravity)
+            throw new InvalidOperationException("Prepared contacts must use this space's ground and gravity.");
+        return new(geometry, collision, indices);
     }
 
     private static (GeodesicTriangle[], CapNode[], int[]?) ProjectStatic(BakeInputs inputs, GlomeBakeTimings? timing, ParallelOptions workers)
