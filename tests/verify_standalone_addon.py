@@ -114,7 +114,7 @@ def editor_check(godot: Path, project: Path, review: Path, logs: Path) -> None:
 
 
 def install_checks(project: Path) -> None:
-    for name in ("Acceptance.cs", "EditorChecks.cs", "CsgBakeChecks.cs", "GeodesicSpanChecks.cs",
+    for name in ("Acceptance.cs", "EditorChecks.cs", "CsgBakeChecks.cs", "GeodesicSpanChecks.cs", "GroundChecks.cs", "ground_probe.glsl",
                  "SpanBay.tscn", "SpanPier.tscn", "Authored.tscn", "Tile.tscn", "Cel.tscn", "cel.glsl", "grade.gdshader"):
         shutil.copyfile(FIXTURES / name, project / name)
     with (project / "project.godot").open("a", encoding="utf-8") as config:

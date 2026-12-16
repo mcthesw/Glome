@@ -83,7 +83,10 @@ public partial class Acceptance : Node
             Check(GetViewport().GetCamera3D() == _prior && _prior.Current, "restored previous native camera");
             Check(Input.MouseMode != Input.MouseModeEnum.Captured, "released controller input");
             if (!args.Contains("--cold") && !args.Contains("--cel") && !args.Contains("--authored"))
+            {
                 await CheckFloorless();
+                await Glome.StandaloneTests.GroundChecks.Run(this, Frames);
+            }
             GD.Print("[GLOME-RUNTIME-PASS] " + string.Join(" ", args));
             GetTree().Quit();
         }
